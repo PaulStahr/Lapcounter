@@ -34,6 +34,8 @@ SOFTWARE.
 #include <condition_variable>
 #include <vector>
 #include <fstream>
+#include <sstream>
+#include <limits>
 #include <chrono>
 //#include <thread>
 #include "server.h"
@@ -84,6 +86,7 @@ ALLEGRO_COLOR COLOR_GRAY;
 ALLEGRO_COLOR COLOR_GREEN;
 ALLEGRO_COLOR COLOR_YELLOW;
 WebServer server;
+RaceStateStore race_store;
 
 
 nanotime_t frequency;
@@ -416,6 +419,69 @@ void print_table(race_item const & race, std::ostream & out)
     }
 }
 
+// Formats a time value the same way print_time()'s format 1 does ("SS.cc",
+// sentinel -> "--.--"), so the web UI can show pre-formatted strings.
+static std::string format_time_string(nanotime_t time)
+{
+    if (time == std::numeric_limits<nanotime_t>::max())
+        return "--.--";
+    std::ostringstream ss;
+    print_time(1, time, ss);
+    return ss.str();
+}
+
+// Builds the display snapshot that is pushed to the web UI. Mirrors the
+// columns of print_table(): place, round, all, time, last, best.
+static RaceStatus make_race_status(race_item const & race)
+{
+    nanotime_t current_time = QueryPerformanceCounter();
+    RaceStatus status;
+    status.active = true;
+    status.all_finished = race.all_finished();
+    status.rounds = race.rounds;
+    // race_start_time - now: positive during the countdown, negative after.
+    status.start_delta = race.race_start_time - current_time;
+    bool race_started = current_time > race.race_start_time;
+    status.players.reserve(race.members.size());
+    for (race_data_item const & race_member : race.members)
+    {
+        RacePlayerStatus p;
+        p.name = race_member.belongs_to_player->first_name;
+        p.place = race.get_place(race_member);
+        p.round = race.get_round(race_member);
+        p.finished = race.has_finished(race_member);
+        // "All" column: elapsed time since race start, sentinel until the
+        // race actually started. The client ticks this locally while the
+        // player has not finished.
+        if (race_started)
+        {
+            p.all = (p.finished ? race_member.get_absolut_last_time() : current_time) - race.race_start_time;
+        }
+        else
+        {
+            p.all = std::numeric_limits<nanotime_t>::max();
+        }
+        // "Time" column: time since this player's last lap.
+        if (p.round < 1 || p.finished)
+        {
+            p.time = std::numeric_limits<nanotime_t>::max();
+        }
+        else
+        {
+            p.time = current_time - race_member.get_absolut_last_time();
+        }
+        p.last = format_time_string(race_member.get_relative_last_time());
+        p.best = format_time_string(race_member.get_best_time());
+        // Cumulative lap times relative to race start; the web UI differences
+        // consecutive entries to get per-lap splits.
+        p.laps.reserve(race_member.round_times.size());
+        for (nanotime_t t : race_member.round_times)
+            p.laps.push_back(t - race.race_start_time);
+        status.players.push_back(std::move(p));
+    }
+    return status;
+}
+
 ALLEGRO_DISPLAY * init(InputHandler & handler){
     //OpenPortTalk();
     if(!al_init()) {
@@ -494,71 +560,11 @@ ALLEGRO_DISPLAY * init(InputHandler & handler){
         std::cerr<<"Could not load font."<<std::endl;
         return nullptr;
     }
-    server.setCommandExecutor([&handler](std::string str, std::ostream & stream)
-    {
-        stream << "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-type: text/html\r\n\r\n";
-        HTML::LogHtml log(stream);
-        stream << "<head><meta http-equiv=\"refresh\" content=\"1\" /></head>" << std::endl;
-        stream << "<head><meta http-equiv=\"refresh\" content=\"1;url=/home\"></head>" << std::endl;
-        stream << "<font size=\"7\">"<<std::endl;
-        if (global_race != nullptr)
-        {
-            log << HTML::begintable(1, '\t','\n',false);
-            print_table(*global_race, log);
-            log << HTML::endtable();
-        }
-        log << HTML::begintable(1, '\t','\n',false);
-        
-        log << HTML::beginlink("./bescape") << "escape";
-        log << HTML::endlink() << '\t';
-        log << HTML::beginlink("./bup") << "up";
-        log << HTML::endlink() << '\t';
-        log << HTML::beginlink("./benter") << "enter";
-        log << HTML::endlink() << '\n';
-        log << HTML::beginlink("./bleft") << "left";
-        log << HTML::endlink() << '\t';
-        log << HTML::beginlink("./bdown") << "down";
-        log << HTML::endlink() << '\t';
-        log << HTML::beginlink("./bright") << "right";
-        log << HTML::endlink() << '\n';
-        log << HTML::endtable();
-        
-        
-        log << HTML::begintable(1, '\t','\n',false);
-        log << HTML::beginlink("./bsensor1") << "+";
-        log << HTML::endlink() << '\t';
-        log << HTML::beginlink("./bsensor2") << "+";
-        log << HTML::endlink() << '\t';
-        log << HTML::beginlink("./bsensor3") << "+";
-        log << HTML::endlink() << '\t';
-        log << HTML::beginlink("./bsensor4") << "+";
-        log << HTML::endlink() << std::endl;
-        log << HTML::beginlink("./bnsensor1") << "-";
-        log << HTML::endlink() << '\t';
-        log << HTML::beginlink("./bnsensor2") << "-";
-        log << HTML::endlink() << '\t';
-        log << HTML::beginlink("./bnsensor3") << "-";
-        log << HTML::endlink() << '\t';
-        log << HTML::beginlink("./bnsensor4") << "-";
-        log << HTML::endtable();
-        std::flush(log);
-        stream << "</font>" << std::endl;
-        
-        if (str.find("bleft")     != std::string::npos) {handler.call(InputEvent(DLEFT));}
-        if (str.find("bright")    != std::string::npos) {handler.call(InputEvent(DRIGHT));}
-        if (str.find("bup")       != std::string::npos) {handler.call(InputEvent(DUP));}
-        if (str.find("bdown")     != std::string::npos) {handler.call(InputEvent(DDOWN));}
-        if (str.find("benter")    != std::string::npos) {handler.call(InputEvent(DENTER));}
-        if (str.find("bescape")   != std::string::npos) {handler.call(InputEvent(DBACK));}
-        if (str.find("bsensor1")  != std::string::npos) {handler.call(InputEvent(DSENSOR0));}
-        if (str.find("bsensor2")  != std::string::npos) {handler.call(InputEvent(DSENSOR1));}
-        if (str.find("bsensor3")  != std::string::npos) {handler.call(InputEvent(DSENSOR2));}
-        if (str.find("bsensor4")  != std::string::npos) {handler.call(InputEvent(DSENSOR3));}
-        if (str.find("bnsensor1") != std::string::npos) {handler.call(InputEvent(DNSENSOR0));}
-        if (str.find("bnsensor2") != std::string::npos) {handler.call(InputEvent(DNSENSOR1));}
-        if (str.find("bnsensor3") != std::string::npos) {handler.call(InputEvent(DNSENSOR2));}
-        if (str.find("bnsensor4") != std::string::npos) {handler.call(InputEvent(DNSENSOR3));}
+    race_store.set_frequency(frequency);
+    server.setCommandHandler([&handler](Destination dest) {
+        handler.call(InputEvent(dest));
     });
+    server.setRaceStore(&race_store);
     server.start();
    
 #ifdef LEDSTRIPE
@@ -996,6 +1002,7 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
     size_t visible_lights = 0;
     size_t time_format = 1;
     race.race_start_time = QueryPerformanceCounter() + frequency * 7;
+    race_store.publish(make_race_status(race));
     uint8_t control = 0;
     
     std::function<void(InputEvent const & event)> callback = [&race, &control, slot_to_player](InputEvent const & event){
@@ -1012,6 +1019,7 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
                 if (!race.has_finished(item))
                 {
                     race.add_time(item,event._when);
+                    race_store.publish(make_race_status(race));
                     al_play_sample(race.has_finished(item) ? sample_applause : sample3, 1.0, 0.0,1.0,ALLEGRO_PLAYMODE_ONCE,NULL);
                 }
             }
@@ -1019,6 +1027,7 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
         if (event._dest >= DNSENSOR0 && event._dest < DSENSOR0 + slot_to_player.size() && slot_to_player[event._dest - DNSENSOR0] != std::numeric_limits<uint8_t>::max())
         {
             race.members[slot_to_player[event._dest - DNSENSOR0]].pop_time();
+            race_store.publish(make_race_status(race));
         }
         else if (event._dest == DBACK)
         {
@@ -1163,6 +1172,7 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
     }
     input.unregister_callback(callback);
     global_race = nullptr;
+    race_store.publish(RaceStatus());
     return control;
 }
 

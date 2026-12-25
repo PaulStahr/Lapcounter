@@ -1,4 +1,8 @@
-CFLAGS= -Wall -Wextra -pedantic -g -O2 -fopenmp -std=c++14
+# Third-party dependencies are vendored under third_party/ in the repository
+# instead of being fetched at build time: the build must work offline (the
+# Raspberry Pi runs at race venues) and stay reproducible. Update a dependency
+# by re-vendoring the upstream source and committing it here.
+CFLAGS= -Wall -Wextra -pedantic -g -O2 -fopenmp -std=c++14 -pthread -Ithird_party/cpp-httplib
 CFLAGS += -DNDEBUG
 
 SRC := src
@@ -21,6 +25,10 @@ ifeq ($(UNAME), x86_64)
 ALLEGRO_FLAGS := $(shell pkg-config --cflags --libs allegro-5 allegro_main-5 allegro_primitives-5 allegro_ttf-5 allegro_font-5 allegro_audio-5 allegro_acodec-5 allegro_image-5)
 endif
 
+# boost_system is header-only since Boost 1.69; only link the compiled
+# library when it is actually present (e.g. older Boost on the Pi).
+BOOST_SYSTEM := $(shell ldconfig -p 2>/dev/null | grep -q libboost_system && echo -lboost_system)
+
 CFILES:=serialize.cpp  server.cpp loghtml.cpp options.cpp query_performance_counter.cpp performance_counter.cpp data.cpp tournee_plan.cpp tournee_plan_creator.cpp tournee_plan_approximation_creator.cpp tournee_plan_brute_force_creator.cpp firework.cpp input.cpp
 OFILES:=$(foreach f,$(CFILES),$(BUILD)/$(subst .cpp,.o,$f))
 
@@ -40,10 +48,10 @@ $(DOC)/documentation.pdf: $(DOC)/documentation.tex
 	pdflatex -output-directory $(DOC)/ $(DOC)/documentation.tex
 
 program: $(BUILD)/main.o $(OFILES)
-	g++ $(OFILES) $(BUILD)/main.o $(CFLAGS) $(allegro-config --libs) -lallegro $(ALLEGRO_FLAGS) -lboost_thread -lboost_system -lglut -lGL -o program
+	g++ $(OFILES) $(BUILD)/main.o $(CFLAGS) $(allegro-config --libs) -lallegro $(ALLEGRO_FLAGS) -lboost_thread $(BOOST_SYSTEM) -lglut -lGL -o program
 
 programpi: $(BUILD)/mainpi.o $(OFILES)
-	g++ $(OFILES) $(BUILD)/mainpi.o -g $(CFLAGS) $(allegro-config --libs) -DRASPBERRY_PI -lwiringPi -lallegro $(ALLEGRO_FLAGS) -lboost_thread -lboost_system -lglut -lGL -o programpi libws2811.a
+	g++ $(OFILES) $(BUILD)/mainpi.o -g $(CFLAGS) $(allegro-config --libs) -DRASPBERRY_PI -lwiringPi -lallegro $(ALLEGRO_FLAGS) -lboost_thread $(BOOST_SYSTEM) -lglut -lGL -o programpi libws2811.a
 
 define build_plan
 plans/plan_$i_$j.html: program
@@ -56,6 +64,12 @@ $(foreach i, 8 9 10 11 12, $(foreach j, 8 9 10 11 12 13 14 15 16 17 18 19 20 21 
 
 #programpi: main.cpp dat.o loghtml.o server.o query_performance_counter.o tournee_plan_creator.o performance_counter.o tournee_plan_brute_force_creator.o tournee_plan_approximation_creator.o
 #	g++ main.cpp dat.o loghtml.o server.o query_performance_counter.o tournee_plan_creator.o performance_counter.o tournee_plan_brute_force_creator.o tournee_plan_approximation_creator.o -g $(CFLAGS) $(allegro-config --libs) -DRASPBERRY_PI -lwiringPi -lallegro $(ALLEGRO_PIFLAGS) -lboost_thread -lboost_system -o programpi
+
+screenshots: program
+	./scripts/screenshot_test.sh
+
+race-screenshots: program
+	./scripts/race_screenshot_test.sh
 
 clean:
 	rm -f $(BUILD)/*.o

@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1116">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Lapcounter</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Lapcounter</h1>
+  <div class="header-right">
+    <button id="open-laps" class="pill pill-button" title="show the lap-times table">Lap times</button>
+    <div id="conn" class="pill" title="connection status">
+      <span id="conn-dot" class="dot"></span><span id="conn-text">connecting&hellip;</span>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section id="banner" class="banner">waiting for race&hellip;</section>
+
+  <section id="players-wrap" hidden>
+    <table id="players">
+      <thead>
+        <tr>
+          <th>Player</th>
+          <th>Place</th><th>Round</th><th>All</th><th>Time</th><th>Last</th><th>Best</th>
+        </tr>
+      </thead>
+      <tbody id="players-body"></tbody>
+    </table>
+  </section>
+
+  <section id="laps-view" hidden>
+    <div class="view-toolbar">
+      <button id="back-main" class="ctl view-back" title="back to the live view">&larr; Back</button>
+      <button id="lap-mode" class="ctl view-mode" title="switch between per-lap splits and cumulative times">Splits</button>
+    </div>
+    <div id="laps-empty" class="banner" hidden>waiting for race&hellip;</div>
+    <div id="laps-wrap" hidden>
+      <table id="laps">
+        <thead>
+          <tr id="laps-head"></tr>
+        </thead>
+        <tbody id="laps-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="controls">
+    <div class="dpad">
+      <span class="dpad-empty"></span>
+      <button class="ctl" data-cmd="up" aria-label="up">&#9650;</button>
+      <span class="dpad-empty"></span>
+      <button class="ctl" data-cmd="left" aria-label="left">&#9664;</button>
+      <button class="ctl ctl-enter" data-cmd="enter" aria-label="enter">OK</button>
+      <button class="ctl" data-cmd="right" aria-label="right">&#9654;</button>
+      <span class="dpad-empty"></span>
+      <button class="ctl" data-cmd="down" aria-label="down">&#9660;</button>
+      <span class="dpad-empty"></span>
+    </div>
+    <button class="ctl ctl-back" data-cmd="escape" aria-label="back">Back</button>
+
+    <div id="sensors" class="sensors"></div>
+  </section>
+</main>
+
+<script src="app.js" defer></script>
+</body>
+</html>
