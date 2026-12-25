@@ -38,6 +38,12 @@ SOFTWARE.
 #include <limits>
 #include <chrono>
 //#include <thread>
+#include <qrcodegen.hpp>
+#include <arpa/inet.h>     // inet_ntop
+#include <ifaddrs.h>       // getifaddrs
+#include <net/if.h>        // IFF_UP, IFF_LOOPBACK
+#include <netinet/in.h>    // sockaddr_in
+#include <sys/socket.h>    // AF_INET
 #include "server.h"
 #include "loghtml.h"
 #include "tournee_plan.h"
@@ -69,6 +75,7 @@ ALLEGRO_FONT *font_big;
 ALLEGRO_FONT *font_control;
 ALLEGRO_BITMAP* car_bitmaps[4];
 ALLEGRO_BITMAP* splash_bitmap;
+ALLEGRO_BITMAP* qr_bitmap = nullptr; // QR code pointing at the web UI, drawn in the menu corner
 ALLEGRO_SAMPLE *sample;
 ALLEGRO_SAMPLE *sample2;
 ALLEGRO_SAMPLE *sample3;
@@ -355,6 +362,8 @@ int main(int argc, const char* argv[]){
     led_stripe_t led_stripe;
     splash_screen(input, led_stripe);
     input.destroy();
+    if (qr_bitmap)
+        al_destroy_bitmap(qr_bitmap);
     al_destroy_display(display);
     server.stop();
     return 0;
@@ -482,6 +491,68 @@ static RaceStatus make_race_status(race_item const & race)
     return status;
 }
 
+// Best-effort detection of this device's own IPv4 address, so the menu can
+// offer a scannable QR code pointing at the web UI. Prefers the usual
+// physical interfaces (eth*/wlan*) over docker/bridge/veth devices when
+// several are up; returns an empty string when nothing is available.
+std::string local_ipv4_address()
+{
+    struct ifaddrs * addrs = nullptr;
+    std::string first, preferred;
+    if (getifaddrs(&addrs) != 0)
+        return first;
+    for (const struct ifaddrs * ifa = addrs; ifa != nullptr; ifa = ifa->ifa_next)
+    {
+        if (ifa->ifa_addr == nullptr || ifa->ifa_addr->sa_family != AF_INET)
+            continue;
+        if ((ifa->ifa_flags & IFF_LOOPBACK) != 0 || (ifa->ifa_flags & IFF_UP) == 0)
+            continue;
+        char host[INET_ADDRSTRLEN] = {0};
+        struct sockaddr_in const * sa = reinterpret_cast<struct sockaddr_in const *>(ifa->ifa_addr);
+        if (inet_ntop(AF_INET, &sa->sin_addr, host, sizeof(host)) == nullptr)
+            continue;
+        if (first.empty())
+            first = host;
+        std::string name = ifa->ifa_name != nullptr ? ifa->ifa_name : "";
+        if (preferred.empty() && (name.compare(0, 3, "eth") == 0 || name.compare(0, 4, "wlan") == 0))
+            preferred = host;
+    }
+    freeifaddrs(addrs);
+    return preferred.empty() ? first : preferred;
+}
+
+// Renders text as a QR code into a crisp black-on-white bitmap: one whole
+// pixel block per QR module (no scaling blur) plus a 4-module quiet zone,
+// so the code scans reliably even against the dark menu background.
+ALLEGRO_BITMAP * create_qr_bitmap(std::string const & text)
+{
+    qrcodegen::QrCode qr = qrcodegen::QrCode::encodeText(text.c_str(), qrcodegen::QrCode::Ecc::MEDIUM);
+    int size = qr.getSize();
+    int quiet = 4;
+    int scale = 4;
+    int pixels = (size + 2 * quiet) * scale;
+    ALLEGRO_BITMAP * bmp = al_create_bitmap(pixels, pixels);
+    if (!bmp)
+        return nullptr;
+    ALLEGRO_BITMAP * previous = al_get_target_bitmap();
+    al_set_target_bitmap(bmp);
+    al_clear_to_color(al_map_rgb(255, 255, 255));
+    for (int y = 0; y < size; ++y)
+    {
+        for (int x = 0; x < size; ++x)
+        {
+            if (qr.getModule(x, y))
+            {
+                al_draw_filled_rectangle((x + quiet) * scale, (y + quiet) * scale,
+                                         (x + quiet + 1) * scale, (y + quiet + 1) * scale,
+                                         al_map_rgb(0, 0, 0));
+            }
+        }
+    }
+    al_set_target_bitmap(previous);
+    return bmp;
+}
+
 ALLEGRO_DISPLAY * init(InputHandler & handler){
     //OpenPortTalk();
     if(!al_init()) {
@@ -534,6 +605,14 @@ ALLEGRO_DISPLAY * init(InputHandler & handler){
     COLOR_GRAY          = al_map_rgb(128,128,128);
     COLOR_GREEN         = al_map_rgb(0,255,0);
     COLOR_YELLOW        = al_map_rgb(255,255,0);
+
+    std::string own_ip = local_ipv4_address();
+    if (!own_ip.empty())
+    {
+        std::string web_url = "http://" + own_ip + ":" + std::to_string(portno) + "/";
+        qr_bitmap = create_qr_bitmap(web_url);
+        std::cerr << "Web UI address: " << web_url << std::endl;
+    }
 
     ALLEGRO_PATH* path = al_get_standard_path(ALLEGRO_RESOURCES_PATH);
     al_change_directory(al_path_cstr(path,ALLEGRO_NATIVE_PATH_SEP));
@@ -625,6 +704,8 @@ int menu(InputHandler & input, led_stripe_t & led_stripe){
         al_draw_text(font, selected == 3 ? SELECTION_COLOR : FOREGROUND_COLOR,display_width/2, 320,ALLEGRO_ALIGN_CENTRE, "Update");
         al_draw_text(font, selected == 4 ? SELECTION_COLOR : FOREGROUND_COLOR,display_width/2, 420,ALLEGRO_ALIGN_CENTRE, "Shutdown");
         draw_screen_keyboard();
+        if (qr_bitmap)
+            al_draw_bitmap(qr_bitmap, 4, display_height - al_get_bitmap_height(qr_bitmap) - 4, 0);
         al_flip_display();
         
         InputEvent event = input.wait_for_event();

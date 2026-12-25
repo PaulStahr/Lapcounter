@@ -2,7 +2,7 @@
 # instead of being fetched at build time: the build must work offline (the
 # Raspberry Pi runs at race venues) and stay reproducible. Update a dependency
 # by re-vendoring the upstream source and committing it here.
-CFLAGS= -Wall -Wextra -pedantic -g -O2 -fopenmp -std=c++14 -pthread -Ithird_party/cpp-httplib
+CFLAGS= -Wall -Wextra -pedantic -g -O2 -fopenmp -std=c++14 -pthread -Ithird_party/cpp-httplib -Ithird_party/qrcodegen
 CFLAGS += -DNDEBUG
 
 SRC := src
@@ -38,6 +38,13 @@ $(BUILD)/$(subst .cpp,.o,$f): $(SRC)/$f $(SRC)/$(subst .cpp,.h,$f) | $(BUILD)
 endef
 $(foreach f,$(CFILES),$(eval $(call built_object)))
 
+# Vendored third-party source: Nayuki QR-Code-generator (MIT), used for the
+# scannable web-UI QR code in the menu.
+THIRDPARTY_OBJS := $(BUILD)/qrcodegen.o
+
+$(BUILD)/qrcodegen.o: third_party/qrcodegen/qrcodegen.cpp third_party/qrcodegen/qrcodegen.hpp | $(BUILD)
+	$(CC) -c $(CFLAGS) $< -o $@
+
 $(BUILD)/main.o: $(SRC)/main.cpp | $(BUILD)
 	g++ -c $(SRC)/main.cpp -g $(CFLAGS) $(allegro-config --libs) -o $(BUILD)/main.o
 
@@ -47,11 +54,11 @@ $(BUILD)/mainpi.o: $(SRC)/main.cpp | $(BUILD)
 $(DOC)/documentation.pdf: $(DOC)/documentation.tex
 	pdflatex -output-directory $(DOC)/ $(DOC)/documentation.tex
 
-program: $(BUILD)/main.o $(OFILES)
-	g++ $(OFILES) $(BUILD)/main.o $(CFLAGS) $(allegro-config --libs) -lallegro $(ALLEGRO_FLAGS) -lboost_thread $(BOOST_SYSTEM) -lglut -lGL -o program
+program: $(BUILD)/main.o $(OFILES) $(THIRDPARTY_OBJS)
+	g++ $(OFILES) $(THIRDPARTY_OBJS) $(BUILD)/main.o $(CFLAGS) $(allegro-config --libs) -lallegro $(ALLEGRO_FLAGS) -lboost_thread $(BOOST_SYSTEM) -lglut -lGL -o program
 
-programpi: $(BUILD)/mainpi.o $(OFILES)
-	g++ $(OFILES) $(BUILD)/mainpi.o -g $(CFLAGS) $(allegro-config --libs) -DRASPBERRY_PI -lwiringPi -lallegro $(ALLEGRO_FLAGS) -lboost_thread $(BOOST_SYSTEM) -lglut -lGL -o programpi libws2811.a
+programpi: $(BUILD)/mainpi.o $(OFILES) $(THIRDPARTY_OBJS)
+	g++ $(OFILES) $(THIRDPARTY_OBJS) $(BUILD)/mainpi.o -g $(CFLAGS) $(allegro-config --libs) -DRASPBERRY_PI -lwiringPi -lallegro $(ALLEGRO_FLAGS) -lboost_thread $(BOOST_SYSTEM) -lglut -lGL -o programpi libws2811.a
 
 define build_plan
 plans/plan_$i_$j.html: program
