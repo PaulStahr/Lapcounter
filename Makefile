@@ -3,6 +3,11 @@ CFLAGS += -DNDEBUG
 
 SRC := src
 BUILD := build
+
+# Objects live in $(BUILD), which is gitignored; create it on demand so that
+# a fresh clone can build without a manual mkdir.
+$(BUILD):
+	mkdir -p $(BUILD)
 DOC := doc
 
 CC:=g++
@@ -20,15 +25,15 @@ CFILES:=serialize.cpp  server.cpp loghtml.cpp options.cpp query_performance_coun
 OFILES:=$(foreach f,$(CFILES),$(BUILD)/$(subst .cpp,.o,$f))
 
 define built_object
-$(BUILD)/$(subst .cpp,.o,$f): $(SRC)/$f $(SRC)/$(subst .cpp,.h,$f)
+$(BUILD)/$(subst .cpp,.o,$f): $(SRC)/$f $(SRC)/$(subst .cpp,.h,$f) | $(BUILD)
 	$(CC) -c $(CFLAGS) $(DFLAGS) $(LDFLAGS) $(SRC)/$f -o $(BUILD)/$(subst .cpp,.o,$f)
 endef
 $(foreach f,$(CFILES),$(eval $(call built_object)))
 
-$(BUILD)/main.o: $(SRC)/main.cpp
+$(BUILD)/main.o: $(SRC)/main.cpp | $(BUILD)
 	g++ -c $(SRC)/main.cpp -g $(CFLAGS) $(allegro-config --libs) -o $(BUILD)/main.o
 
-$(BUILD)/mainpi.o: $(SRC)/main.cpp
+$(BUILD)/mainpi.o: $(SRC)/main.cpp | $(BUILD)
 	g++ -c $(SRC)/main.cpp -g $(CFLAGS) $(allegro-config --libs) -DRASPBERRY_PI -o $(BUILD)/mainpi.o
 
 $(DOC)/documentation.pdf: $(DOC)/documentation.tex
