@@ -79,6 +79,9 @@ ALLEGRO_FONT *font_control;
 ALLEGRO_BITMAP* car_bitmaps[4];
 ALLEGRO_BITMAP* splash_bitmap;
 ALLEGRO_BITMAP* qr_bitmap = nullptr; // QR code pointing at the web UI, drawn in the menu corner
+std::string own_ip;                  // this device's IPv4 address, shown next to the QR code
+// App version shown next to the QR code in the menu; bump on release.
+static const std::string APP_VERSION = "1.0";
 // Race sound events, configured via sounds/sounds.conf (sound file + volume per event).
 struct sound_entry {
     std::string file;
@@ -727,7 +730,7 @@ ALLEGRO_DISPLAY * init(InputHandler & handler){
     COLOR_GREEN         = al_map_rgb(0,255,0);
     COLOR_YELLOW        = al_map_rgb(255,255,0);
 
-    std::string own_ip = local_ipv4_address();
+    own_ip = local_ipv4_address();
     if (!own_ip.empty())
     {
         std::string web_url = "http://" + own_ip + ":" + std::to_string(portno) + "/";
@@ -821,7 +824,20 @@ int menu(InputHandler & input, led_stripe_t & led_stripe){
         al_draw_text(font, selected == 4 ? SELECTION_COLOR : FOREGROUND_COLOR,display_width/2, 420,ALLEGRO_ALIGN_CENTRE, "Shutdown");
         draw_screen_keyboard();
         if (qr_bitmap)
-            al_draw_bitmap(qr_bitmap, 4, display_height - al_get_bitmap_height(qr_bitmap) - 4, 0);
+        {
+            float qr_w = al_get_bitmap_width(qr_bitmap);
+            float qr_h = al_get_bitmap_height(qr_bitmap);
+            al_draw_bitmap(qr_bitmap, 4, display_height - qr_h - 4, 0);
+            // Version and IP address in a small font next to the QR code.
+            float line_height = al_get_font_line_height(font_small);
+            float text_x = 4 + qr_w + 10;
+            float text_top = display_height - qr_h / 2.0f - 4 - line_height;
+            al_draw_text(font_small, COLOR_GRAY, text_x, text_top, ALLEGRO_ALIGN_LEFT,
+                         ("v" + APP_VERSION).c_str());
+            if (!own_ip.empty())
+                al_draw_text(font_small, COLOR_GRAY, text_x, text_top + line_height, ALLEGRO_ALIGN_LEFT,
+                             own_ip.c_str());
+        }
         al_flip_display();
         
         InputEvent event = input.wait_for_event();
