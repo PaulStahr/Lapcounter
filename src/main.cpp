@@ -1364,7 +1364,7 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
                 }
             }
         }
-        if (event._dest >= DNSENSOR0 && event._dest < DSENSOR0 + slot_to_player.size() && slot_to_player[event._dest - DNSENSOR0] != std::numeric_limits<uint8_t>::max())
+        if (event._dest >= DNSENSOR0 && event._dest < DNSENSOR0 + slot_to_player.size() && slot_to_player[event._dest - DNSENSOR0] != std::numeric_limits<uint8_t>::max())
         {
             race.members[slot_to_player[event._dest - DNSENSOR0]].pop_time();
             race_store.publish(make_race_status(race));

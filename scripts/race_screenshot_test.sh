@@ -146,6 +146,26 @@ else
     bad "no laps recorded (highest round $maxround)"
 fi
 
+# --- regression: subtracting rounds during a race (the nsensor buttons) --------
+# The race loop's minus branch used to range-check against the wrong enum
+# boundary, so every nsensor command was silently dropped. Player 1 has two
+# laps, the other players one; subtracting must decrement, and repeating it
+# must never underflow below zero.
+rounds_of() { # -> comma separated "round" values in player order
+    status_json | grep -o '"round":[0-9]*' | sed 's/"round"://' | paste -sd,
+}
+before=$(rounds_of)
+send nsensor1 0.3   # subtract one round from player 1
+send nsensor2 0.3   # subtract one round from player 2
+send nsensor2 0.3   # repeat: must stay at zero, no underflow
+after=$(rounds_of)
+expected=$(printf '%s' "$before" | awk -F, '{for(i=1;i<=NF;i++){v=$i+0; if(i==1)v--; if(i==2&&v>0)v--; printf "%s%s",(i>1?",":""),v}}')
+if [ "$after" = "$expected" ]; then
+    ok "nsensor subtracts rounds ($before -> $after)"
+else
+    bad "nsensor did not subtract correctly: got '$after', expected '$expected'"
+fi
+
 # --- screenshots -------------------------------------------------------------------
 PROFILE=$(mktemp -d)
 shot() { # name width height device-scale-factor [url-hash]
