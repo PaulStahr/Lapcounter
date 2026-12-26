@@ -12,8 +12,18 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v2
+    - uses: actions/checkout@v4
     - name: Libs
-      run: sudo apt-get update; sudo apt-get install -y liballegro5-dev freeglut3-dev libboost-thread-dev libboost-system-dev
+      run: sudo apt-get update; sudo apt-get install -y liballegro5-dev freeglut3-dev libboost-thread-dev libboost-system-dev xvfb imagemagick curl
+    - name: Headless browser
+      run: |
+        if ! command -v google-chrome-stable >/dev/null 2>&1; then
+          curl -fsSL -o /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+          sudo apt-get install -y /tmp/chrome.deb
+        fi
     - name: Build with Make
       run: mkdir -p build; make -j 4 program
+    - name: Null audio device
+      run: printf 'pcm.!default {\n    type null\n}\n' > "$HOME/.asoundrc"
+    - name: Run tests
+      run: make test
