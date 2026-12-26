@@ -78,6 +78,11 @@ screenshots: program
 race-screenshots: program
 	./scripts/race_screenshot_test.sh
 
+test: program
+	./scripts/sound_test.sh
+	./scripts/screenshot_test.sh
+	./scripts/race_screenshot_test.sh
+
 clean:
 	rm -f $(BUILD)/*.o
 	rm -f program
