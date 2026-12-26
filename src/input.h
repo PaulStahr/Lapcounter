@@ -6,18 +6,19 @@
 #include <functional>
 #include "performance_counter.h"
 
-enum Destination {DLEFT, DRIGHT, DUP, DDOWN, DENTER, DBACK, DSENSOR0, DSENSOR1, DSENSOR2, DSENSOR3, DNSENSOR0, DNSENSOR1, DNSENSOR2, DNSENSOR3, DUNDEF};
+enum Destination {DLEFT, DRIGHT, DUP, DDOWN, DENTER, DBACK, DSENSOR0, DSENSOR1, DSENSOR2, DSENSOR3, DNSENSOR0, DNSENSOR1, DNSENSOR2, DNSENSOR3, DUNDEF, DCLICK};
 
 class InputEvent
 {
 public:
     Destination _dest;
     nanotime_t _when;
+    int _x, _y;  // screen coordinates for pointer events (DCLICK), -1 otherwise
 private:
     
     public:
-        InputEvent(Destination dest_, nanotime_t when_) : _dest(dest_), _when(when_){}
-        InputEvent(Destination dest_) : _dest(dest_), _when(QueryPerformanceCounter()){}
+        InputEvent(Destination dest_, nanotime_t when_, int x_ = -1, int y_ = -1) : _dest(dest_), _when(when_), _x(x_), _y(y_){}
+        InputEvent(Destination dest_, int x_ = -1, int y_ = -1) : _dest(dest_), _when(QueryPerformanceCounter()), _x(x_), _y(y_){}
 };
 
 class InputHandler

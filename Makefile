@@ -82,6 +82,7 @@ test: program
 	./scripts/sound_test.sh
 	./scripts/screenshot_test.sh
 	./scripts/race_screenshot_test.sh
+	@if python3 -c 'from Xlib import display' 2>/dev/null; then ./scripts/click_test.sh; else echo "SKIP: click_test.sh (python3-xlib missing)"; fi
 
 clean:
 	rm -f $(BUILD)/*.o

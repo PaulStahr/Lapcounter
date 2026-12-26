@@ -148,6 +148,26 @@ struct overlay_button
     overlay_button(uint16_t x_, uint16_t y_, uint16_t w_, uint16_t h_, const char *str_, Destination dest_): _x(x_), _y(y_), _w(w_), _h(h_), _str(str_), _dest(dest_){}
 };
 
+// Rectangular hit region for click-to-select support. Every list screen
+// describes its clickable areas as a table of boxes; boxes may sit next to
+// each other (e.g. the player circles in the race setup) or side by side
+// (future menu options). A click selects the row, a second click on the
+// already selected row activates it like DENTER.
+struct click_box
+{
+    int _x0, _y0, _x1, _y1;
+    size_t _index;
+    click_box(int x0_, int y0_, int x1_, int y1_, size_t index_) : _x0(x0_), _y0(y0_), _x1(x1_), _y1(y1_), _index(index_){}
+};
+
+static int click_box_hit(click_box const *boxes, size_t count, int x, int y)
+{
+    for (size_t i = 0; i < count; ++i)
+        if (x >= boxes[i]._x0 && x < boxes[i]._x1 && y >= boxes[i]._y0 && y < boxes[i]._y1)
+            return (int)boxes[i]._index;
+    return -1;
+}
+
 #ifdef LEDSTRIPE
 static ws2811_t *ws2811;
 struct led_stripe_t
@@ -216,6 +236,7 @@ void allegro_input_task(InputHandler *handler)
             continue;
         }
         Destination dest = DUNDEF;
+        int click_x = -1, click_y = -1;
         size_t buttonSize = 40;
         if (ev.type == ALLEGRO_EVENT_JOYSTICK_AXIS)
         {
@@ -248,14 +269,24 @@ void allegro_input_task(InputHandler *handler)
         if (ev.type == ALLEGRO_EVENT_MOUSE_BUTTON_DOWN)
         {
             int x = ev.mouse.x / buttonSize, y = ev.mouse.y / buttonSize;
+            bool hit_overlay_button = false;
             for (overlay_button const & bt : buttons)
             {
                 
                 if (bt._x <= x && bt._y <= y && bt._x + bt._w > x && bt._y + bt._h > y)
                 {
                     dest = bt._dest;
+                    hit_overlay_button = true;
                     break;
                 }
+            }
+            if (!hit_overlay_button)
+            {
+                // Click outside the on-screen keys: let the active screen
+                // decide which clickable box (if any) was hit.
+                dest = DCLICK;
+                click_x = ev.mouse.x;
+                click_y = ev.mouse.y;
             }
         }
         else if (ev.type == ALLEGRO_EVENT_KEY_DOWN)
@@ -283,7 +314,7 @@ void allegro_input_task(InputHandler *handler)
         }
         if (dest != DUNDEF)
         {
-            handler->call(InputEvent(dest, QueryPerformanceCounter()));
+            handler->call(InputEvent(dest, QueryPerformanceCounter(), click_x, click_y));
         }
     }
     al_destroy_event_queue(event_queue);
@@ -803,7 +834,8 @@ int splash_screen(InputHandler & input, led_stripe_t & led_stripe){
                 case DDOWN:
                 case DLEFT:
                 case DRIGHT:
-                case DENTER:menu(input, led_stripe);break;
+                case DENTER:
+                case DCLICK: menu(input, led_stripe);break;
                 case DBACK: return 0;
                 default: break;
             }
@@ -817,13 +849,21 @@ int splash_screen(InputHandler & input, led_stripe_t & led_stripe){
 
 int menu(InputHandler & input, led_stripe_t & led_stripe){
     int selected = 0;
+    // Clickable area of each menu row (full width band around the text).
+    static const char *titles[5] = {"Schnelles Rennen", "Tournier", "Options", "Update", "Shutdown"};
+    const int row_y[5] = {20, 120, 220, 320, 420};
+    std::vector<click_box> boxes;
+    {
+        float line_height = al_get_font_line_height(font);
+        for (int i = 0; i < 5; ++i)
+            boxes.push_back(click_box(0, row_y[i] - 10, display_width, row_y[i] + line_height + 10, i));
+    }
     while (true){
         al_clear_to_color(BACKGROUND_COLOR);
-        al_draw_text(font, selected == 0 ? SELECTION_COLOR : FOREGROUND_COLOR,display_width/2, 20,ALLEGRO_ALIGN_CENTRE, "Schnelles Rennen");
-        al_draw_text(font, selected == 1 ? SELECTION_COLOR : FOREGROUND_COLOR,display_width/2, 120,ALLEGRO_ALIGN_CENTRE, "Tournier");
-        al_draw_text(font, selected == 2 ? SELECTION_COLOR : FOREGROUND_COLOR,display_width/2, 220,ALLEGRO_ALIGN_CENTRE, "Options");
-        al_draw_text(font, selected == 3 ? SELECTION_COLOR : FOREGROUND_COLOR,display_width/2, 320,ALLEGRO_ALIGN_CENTRE, "Update");
-        al_draw_text(font, selected == 4 ? SELECTION_COLOR : FOREGROUND_COLOR,display_width/2, 420,ALLEGRO_ALIGN_CENTRE, "Shutdown");
+        for (int i = 0; i < 5; ++i)
+        {
+            al_draw_text(font, selected == i ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_y[i], ALLEGRO_ALIGN_CENTRE, titles[i]);
+        }
         draw_screen_keyboard();
         if (qr_bitmap)
         {
@@ -843,23 +883,34 @@ int menu(InputHandler & input, led_stripe_t & led_stripe){
         al_flip_display();
         
         InputEvent event = input.wait_for_event();
+        bool activate = false;
         switch(event._dest)
         {
             case DUP:  selected = (selected + 4) % 5;break;
             case DDOWN:  selected = (selected + 1) % 5; break;
-            case DENTER:
+            case DCLICK:
             {
-                switch (selected){
-                    case 0: fast_race(input, led_stripe);break;
-                    case 1: tournee(input);break;
-                    case 2: options(input);break;
-                    case 3: if (system("./update.sh"))          {std::cerr<< "Result not null" << std::endl;};break;
-                    case 4: if (system("systemctl poweroff"))   {std::cerr<< "Result not null" << std::endl;};break;
-                } 
+                int hit = click_box_hit(boxes.data(), boxes.size(), event._x, event._y);
+                if (hit >= 0)
+                {
+                    if (hit == selected) activate = true;
+                    else selected = hit;
+                }
                 break;
             }
+            case DENTER: activate = true; break;
             case DBACK: return 0;
             default: break;
+        }
+        if (activate)
+        {
+            switch (selected){
+                case 0: fast_race(input, led_stripe);break;
+                case 1: tournee(input);break;
+                case 2: options(input);break;
+                case 3: if (system("./update.sh"))          {std::cerr<< "Result not null" << std::endl;};break;
+                case 4: if (system("systemctl poweroff"))   {std::cerr<< "Result not null" << std::endl;};break;
+            } 
         }
     }
 }
@@ -868,6 +919,13 @@ int tournee(InputHandler & input){
     int selected = 0;
     int player = 14, slots = 4, rounds = 21, equal_slots = 2;
     size_t row_height = display_height / 6;
+    // Clickable area of each row (full width band around the text).
+    std::vector<click_box> boxes;
+    {
+        float line_height = al_get_font_line_height(font);
+        for (size_t i = 0; i < 5; ++i)
+            boxes.push_back(click_box(0, row_height * (i + 1) - 10, display_width, row_height * (i + 1) + line_height + 10, i));
+    }
     while (true){
         al_clear_to_color(BACKGROUND_COLOR);
         al_draw_textf(font, selected == 0 ? SELECTION_COLOR : FOREGROUND_COLOR,display_width/2, row_height,    ALLEGRO_ALIGN_CENTRE, "Spieler %d", player);
@@ -882,10 +940,21 @@ int tournee(InputHandler & input){
         draw_screen_keyboard();
         al_flip_display();
         InputEvent event = input.wait_for_event();
+        bool activate = false;
         switch(event._dest)
         {
             case DUP: selected = (selected + 4) % 5; break;
             case DDOWN:  selected = (selected + 1) % 5;break;
+            case DCLICK:
+            {
+                int hit = click_box_hit(boxes.data(), boxes.size(), event._x, event._y);
+                if (hit >= 0)
+                {
+                    if (hit == selected) activate = true;
+                    else selected = hit;
+                }
+                break;
+            }
             case DRIGHT: {
                 switch(selected){
                     case 0: ++player;       break;
@@ -902,20 +971,22 @@ int tournee(InputHandler & input){
                 }break;
             }
             case DBACK:return 0;
-            case DENTER: 
-            {
-                switch (selected){
-                    case 4:
-                        approximate_tournee_plan_creator creator(player, slots, rounds, equal_slots);
-                        tournee_plan* plan = creator.get_plan();
-                        creator.start_creation();
-                        show_tournee_plan(*plan, &creator);
-                        creator.stop_creation();
-                        break;
-                }
-                break;
-            }
+            case DENTER: activate = true; break;
             default: break;
+        }
+        if (activate)
+        {
+            switch (selected){
+                case 4:
+                {
+                    approximate_tournee_plan_creator creator(player, slots, rounds, equal_slots);
+                    tournee_plan* plan = creator.get_plan();
+                    creator.start_creation();
+                    show_tournee_plan(*plan, &creator);
+                    creator.stop_creation();
+                    break;
+                }
+            }
         }
     }    
 }
@@ -923,6 +994,13 @@ int tournee(InputHandler & input){
 int options(InputHandler & input){
     size_t selected = 0;
     size_t row_height = display_height / 6;
+    // Clickable area of each row (full width band around the text).
+    std::vector<click_box> boxes;
+    {
+        float line_height = al_get_font_line_height(font);
+        for (size_t i = 0; i < 5; ++i)
+            boxes.push_back(click_box(0, row_height * (i + 1) - 10, display_width, row_height * (i + 1) + line_height + 10, i));
+    }
     while (true){
         al_clear_to_color(BACKGROUND_COLOR);
         for (size_t i = 0; i < 4; ++i)
@@ -934,23 +1012,32 @@ int options(InputHandler & input){
         draw_screen_keyboard();
         al_flip_display();
         InputEvent event = input.wait_for_event();
+        bool activate = false;
         switch (event._dest)
         {
             case DUP:   selected = (selected + 5) % 6; break;
             case DDOWN: selected = (selected + 1) % 6;break;
+            case DCLICK:
+            {
+                int hit = click_box_hit(boxes.data(), boxes.size(), event._x, event._y);
+                if (hit >= 0)
+                {
+                    if (hit == (int)selected) activate = true;
+                    else selected = hit;
+                }
+                break;
+            }
             case DRIGHT:if (selected < 4){++opt._input_pin[selected];}break;
             case DLEFT: if (selected < 4){--opt._input_pin[selected];}break;                    
             case DBACK:return 0;
-            case DENTER:
-            {
-                if (selected == 4)
-                {
-                    std::ofstream optionfile("options.txt");
-                    optionfile << opt;
-                    optionfile.close();
-                }
-            }
+            case DENTER: activate = true; break;
             default: break;
+        }
+        if (activate && selected == 4)
+        {
+            std::ofstream optionfile("options.txt");
+            optionfile << opt;
+            optionfile.close();
         }
     }    
 }
@@ -997,6 +1084,20 @@ int fast_race(InputHandler & input, led_stripe_t & led_stripe){
     std::vector<bool> activated_player(opt._max_player);
     uint8_t rounds = 3;
     uint8_t player = 0;
+    // Clickable areas: one box per player circle (they sit next to each
+    // other), plus full width bands for the Runden and START rows.
+    std::vector<click_box> boxes;
+    {
+        uint32_t display_width_half = display_width / 2;
+        for (size_t i = 0; i < opt._max_player; ++i)
+        {
+            int cx = (i * display_width + display_width_half) / opt._max_player;
+            boxes.push_back(click_box(cx - 30, 70, cx + 30, 130, i));
+        }
+        float line_height = al_get_font_line_height(font);
+        boxes.push_back(click_box(0, 200 - 10, display_width, 200 + line_height + 10, opt._max_player));      // Runden
+        boxes.push_back(click_box(0, 300 - 10, display_width, 300 + line_height + 10, opt._max_player + 1));   // START
+    }
     
     while (true){
         al_clear_to_color(BACKGROUND_COLOR);
@@ -1013,10 +1114,34 @@ int fast_race(InputHandler & input, led_stripe_t & led_stripe){
         draw_screen_keyboard();
         al_flip_display();
         InputEvent event = input.wait_for_event();
+        bool activate = false;
         switch(event._dest)
         {
             case DUP:   selected = (selected + 2) % 3;break;
             case DDOWN: selected = (selected + 1) % 3;break;
+            case DCLICK:
+            {
+                int hit = click_box_hit(boxes.data(), boxes.size(), event._x, event._y);
+                if (hit >= 0)
+                {
+                    if (hit < (int)opt._max_player)        // player circle
+                    {
+                        if (selected == 0 && player == hit) activate = true;
+                        else {selected = 0; player = hit;}
+                    }
+                    else if (hit == (int)opt._max_player)  // Runden row
+                    {
+                        if (selected == 1) activate = true;
+                        else selected = 1;
+                    }
+                    else                                    // START row
+                    {
+                        if (selected == 2) activate = true;
+                        else selected = 2;
+                    }
+                }
+                break;
+            }
             case DRIGHT:
             {
                 switch(selected){
@@ -1033,17 +1158,17 @@ int fast_race(InputHandler & input, led_stripe_t & led_stripe){
                 }
                 break;
             }
-            case DENTER:
-            {
-                switch (selected){
-                    case 0: activated_player[player] = !activated_player[player];break;
-                    case 2: while (racing_loop(rounds, activated_player, led_stripe, input) == 1);break;
-                    default: break;
-                }
-                break;
-            }
+            case DENTER: activate = true; break;
             case DBACK:{return 0;}
             default:break;
+        }
+        if (activate)
+        {
+            switch (selected){
+                case 0: activated_player[player] = !activated_player[player];break;
+                case 2: while (racing_loop(rounds, activated_player, led_stripe, input) == 1);break;
+                default: break;
+            }
         }
     }
 }
