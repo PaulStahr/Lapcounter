@@ -34,6 +34,9 @@ SOFTWARE.
 #include <condition_variable>
 #include <vector>
 #include <fstream>
+#include <map>
+#include <string>
+#include <cstdlib>
 #include <chrono>
 //#include <thread>
 #include "server.h"
@@ -67,13 +70,14 @@ ALLEGRO_FONT *font_big;
 ALLEGRO_FONT *font_control;
 ALLEGRO_BITMAP* car_bitmaps[4];
 ALLEGRO_BITMAP* splash_bitmap;
-ALLEGRO_SAMPLE *sample;
-ALLEGRO_SAMPLE *sample2;
-ALLEGRO_SAMPLE *sample3;
-ALLEGRO_SAMPLE *sample4;
-ALLEGRO_SAMPLE *sample_applause;
-ALLEGRO_SAMPLE *sample_start0;
-ALLEGRO_SAMPLE *sample_start1;
+// Race sound events, configured via sounds/sounds.conf (sound file + volume per event).
+struct sound_entry {
+    std::string file;
+    float volume;
+    ALLEGRO_SAMPLE *sample;
+};
+
+std::map<std::string, sound_entry> sound_events;
 
 ALLEGRO_COLOR BACKGROUND_COLOR;
 ALLEGRO_COLOR FOREGROUND_COLOR;
@@ -416,6 +420,123 @@ void print_table(race_item const & race, std::ostream & out)
     }
 }
 
+// --- configurable race sounds -------------------------------------------------
+// Which sound file is played for which event, and at which volume, is defined in
+// sounds/sounds.conf (format: event = file, volume). Every event has a built-in
+// default matching the historic behaviour, so a missing or incomplete config file
+// still produces sound. The same file may be referenced by several events.
+
+static std::string trim_copy(const std::string & s)
+{
+    const char * whitespace = " \t\r\n";
+    size_t begin = s.find_first_not_of(whitespace);
+    if (begin == std::string::npos) return "";
+    size_t end = s.find_last_not_of(whitespace);
+    return s.substr(begin, end - begin + 1);
+}
+
+static void seed_default_sound_events()
+{
+    sound_events["countdown_beep"]  = sound_entry{"sounds/beep.wav",  1.0f, nullptr};
+    sound_events["countdown_go"]    = sound_entry{"sounds/beep2.wav", 1.0f, nullptr};
+    sound_events["false_start"]     = sound_entry{"sounds/beep4.wav", 1.0f, nullptr};
+    sound_events["lap"]             = sound_entry{"sounds/beep3.wav", 1.0f, nullptr};
+    sound_events["finish_applause"] = sound_entry{"sounds/beep4.wav", 1.0f, nullptr};
+    sound_events["firework_0"]      = sound_entry{"sounds/start.wav", 1.0f, nullptr};
+    sound_events["firework_1"]      = sound_entry{"sounds/start2.wav",1.0f, nullptr};
+}
+
+static void load_sound_config(const std::string & path)
+{
+    seed_default_sound_events();
+
+    std::ifstream config(path);
+    if (!config)
+    {
+        std::cerr << "sounds: cannot open '" << path << "', using built-in defaults" << std::endl;
+        return;
+    }
+
+    std::string line;
+    size_t line_no = 0;
+    while (std::getline(config, line))
+    {
+        ++line_no;
+        size_t comment = line.find_first_of("#;");
+        if (comment != std::string::npos) line.erase(comment);
+        line = trim_copy(line);
+        if (line.empty()) continue;
+
+        size_t equals = line.find('=');
+        if (equals == std::string::npos)
+        {
+            std::cerr << "sounds: " << path << ":" << line_no << ": malformed line, ignoring it" << std::endl;
+            continue;
+        }
+        std::string event = trim_copy(line.substr(0, equals));
+        std::string value = trim_copy(line.substr(equals + 1));
+
+        // value is either "file" or "file, volume"
+        std::string file = value;
+        float volume = 1.0f;
+        size_t comma = value.find(',');
+        if (comma != std::string::npos)
+        {
+            file = trim_copy(value.substr(0, comma));
+            std::string volume_text = trim_copy(value.substr(comma + 1));
+            if (!volume_text.empty())
+            {
+                char * end = nullptr;
+                volume = std::strtof(volume_text.c_str(), &end);
+                if (end == volume_text.c_str() || *end != '\0')
+                {
+                    std::cerr << "sounds: " << path << ":" << line_no << ": invalid volume '" << volume_text << "', using 1.0" << std::endl;
+                    volume = 1.0f;
+                }
+                else if (volume < 0.0f)
+                {
+                    std::cerr << "sounds: " << path << ":" << line_no << ": negative volume '" << volume_text << "', clamping to 0" << std::endl;
+                    volume = 0.0f;
+                }
+            }
+        }
+
+        if (file.empty())
+        {
+            std::cerr << "sounds: " << path << ":" << line_no << ": empty sound file, ignoring it" << std::endl;
+            continue;
+        }
+
+        std::map<std::string, sound_entry>::iterator known = sound_events.find(event);
+        if (known == sound_events.end())
+        {
+            std::cerr << "sounds: " << path << ":" << line_no << ": unknown event '" << event << "', ignoring it" << std::endl;
+            continue;
+        }
+        known->second.file = file;
+        known->second.volume = volume;
+    }
+}
+
+static void load_sound_samples()
+{
+    for (std::map<std::string, sound_entry>::iterator it = sound_events.begin(); it != sound_events.end(); ++it)
+    {
+        it->second.sample = al_load_sample(it->second.file.c_str());
+        if (!it->second.sample)
+        {
+            std::cerr << "sounds: could not load '" << it->second.file << "' for event '" << it->first << "'" << std::endl;
+        }
+    }
+}
+
+static void play_event(const std::string & event)
+{
+    std::map<std::string, sound_entry>::const_iterator it = sound_events.find(event);
+    if (it == sound_events.end() || !it->second.sample) return;
+    al_play_sample(it->second.sample, it->second.volume, 0.0, 1.0, ALLEGRO_PLAYMODE_ONCE, nullptr);
+}
+
 ALLEGRO_DISPLAY * init(InputHandler & handler){
     //OpenPortTalk();
     if(!al_init()) {
@@ -481,13 +602,8 @@ ALLEGRO_DISPLAY * init(InputHandler & handler){
     
     splash_bitmap = al_load_bitmap("images/splash.png");
     
-    sample          = al_load_sample( "sounds/beep.wav" );
-    sample2         = al_load_sample( "sounds/beep2.wav" );
-    sample3         = al_load_sample( "sounds/beep3.wav" );
-    sample4         = al_load_sample( "sounds/beep4.wav" );
-    sample_applause = al_load_sample( "sounds/beep4.wav");
-    sample_start0   = al_load_sample( "sounds/start.wav" );
-    sample_start1   = al_load_sample( "sounds/start2.wav" );
+    load_sound_config("sounds/sounds.conf");
+    load_sound_samples();
 
     
     if (!font){
@@ -1004,7 +1120,7 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
             bool race_started = event._when > race.race_start_time;
             if (!race_started)
             {
-                al_play_sample(sample4, 1.0, 0.0,1.0,ALLEGRO_PLAYMODE_ONCE,NULL);                
+                play_event("false_start");
             }
             else
             {
@@ -1012,7 +1128,7 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
                 if (!race.has_finished(item))
                 {
                     race.add_time(item,event._when);
-                    al_play_sample(race.has_finished(item) ? sample_applause : sample3, 1.0, 0.0,1.0,ALLEGRO_PLAYMODE_ONCE,NULL);
+                    play_event(race.has_finished(item) ? "finish_applause" : "lap");
                 }
             }
         }
@@ -1050,7 +1166,7 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
             if (create_new_rocket(firework._gen))
             {
                 firework.create_rocket();
-                al_play_sample(current_time % 2 ? sample_start0 : sample_start1, 1.0, 0.0,1.0,ALLEGRO_PLAYMODE_ONCE,NULL);
+                play_event(current_time % 2 ? "firework_0" : "firework_1");
             }
             
             for (explosion_t & explosion : firework._explosions)
@@ -1145,8 +1261,8 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
                     std::fill(led_stripe.begin(), led_stripe.end(), opt._led_stripe_start);
                     led_stripe._dirty = true;
                 }
-                if (tmp < 6)        {al_play_sample(sample, 1.0, 0.0,1.0,ALLEGRO_PLAYMODE_ONCE,NULL);}
-                else if (tmp == 7)  {al_play_sample(sample2, 1.0, 0.0,1.0,ALLEGRO_PLAYMODE_ONCE,NULL);}
+                if (tmp < 6)        {play_event("countdown_beep");}
+                else if (tmp == 7)  {play_event("countdown_go");}
             }
             visible_lights = tmp;
             for (size_t i=0;i<5;i++){
