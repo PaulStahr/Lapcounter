@@ -73,6 +73,7 @@ extern "C" {
 // #port3 37A
 
 ALLEGRO_FONT *font_small;
+ALLEGRO_FONT *font_tiny;  // extra-small labels next to the QR code in the menu
 ALLEGRO_FONT *font;
 ALLEGRO_FONT *font_big;
 ALLEGRO_FONT *font_control;
@@ -713,6 +714,7 @@ ALLEGRO_DISPLAY * init(InputHandler & handler){
     //ALLEGRO_DISPLAY *display = al_create_display(info.x2 - info.x1, info.y2 - info.y1);
     ALLEGRO_DISPLAY *display = al_create_display(800, 480);
     font_small = al_load_ttf_font("fonts/courbd.ttf",30,0 );
+    font_tiny = al_load_ttf_font("fonts/courbd.ttf",16,0 );
     font = al_load_ttf_font("fonts/courbd.ttf",50,0 );
     font_big = al_load_ttf_font("fonts/courbd.ttf",70,0 );
     font_control = al_load_ttf_font("fonts/courbd.ttf",50,0 );
@@ -828,15 +830,15 @@ int menu(InputHandler & input, led_stripe_t & led_stripe){
             float qr_w = al_get_bitmap_width(qr_bitmap);
             float qr_h = al_get_bitmap_height(qr_bitmap);
             al_draw_bitmap(qr_bitmap, 4, display_height - qr_h - 4, 0);
-            // Version and IP address in a small font next to the QR code.
-            float line_height = al_get_font_line_height(font_small);
-            float text_x = 4 + qr_w + 10;
-            float text_top = display_height - qr_h / 2.0f - 4 - line_height;
-            al_draw_text(font_small, COLOR_GRAY, text_x, text_top, ALLEGRO_ALIGN_LEFT,
+            // Version and IP address in a tiny font next to the QR code,
+            // bottom-aligned with it.
+            float line_height = al_get_font_line_height(font_tiny);
+            float text_x = 4 + qr_w + 8;
+            float text_top = display_height - 4 - 2 * line_height;
+            al_draw_text(font_tiny, COLOR_GRAY, text_x, text_top, ALLEGRO_ALIGN_LEFT,
                          ("v" + APP_VERSION).c_str());
             if (!own_ip.empty())
-                al_draw_text(font_small, COLOR_GRAY, text_x, text_top + line_height, ALLEGRO_ALIGN_LEFT,
-                             own_ip.c_str());
+                al_draw_text(font_tiny, COLOR_GRAY, text_x, text_top + line_height, ALLEGRO_ALIGN_LEFT, own_ip.c_str());
         }
         al_flip_display();
         
