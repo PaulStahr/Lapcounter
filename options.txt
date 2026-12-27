@@ -11,3 +11,5 @@ input_pin_1:2
 input_pin_2:3
 input_pin_3:4
 max_player:4
+sensor_flash:true
+round_rects:true

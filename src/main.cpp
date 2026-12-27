@@ -100,6 +100,8 @@ ALLEGRO_COLOR COLOR_RED;
 ALLEGRO_COLOR COLOR_GRAY;
 ALLEGRO_COLOR COLOR_GREEN;
 ALLEGRO_COLOR COLOR_YELLOW;
+// Body color per car slot, matching the carN.png sprites (red, green, blue, yellow).
+ALLEGRO_COLOR CAR_COLORS[4];
 WebServer server;
 RaceStateStore race_store;
 
@@ -780,6 +782,10 @@ ALLEGRO_DISPLAY * init(InputHandler & handler){
         car_bitmaps[i]=al_load_bitmap(str.c_str());
         assert(car_bitmaps);
     }
+    CAR_COLORS[0] = al_map_rgb(255,0,0);   // car0: red
+    CAR_COLORS[1] = al_map_rgb(0,255,0);   // car1: green
+    CAR_COLORS[2] = al_map_rgb(0,0,255);   // car2: blue
+    CAR_COLORS[3] = al_map_rgb(255,255,0); // car3: yellow
     
     splash_bitmap = al_load_bitmap("images/splash.png");
     
@@ -1344,10 +1350,12 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
     race.race_start_time = QueryPerformanceCounter() + frequency * 7;
     race_store.publish(make_race_status(race));
     uint8_t control = 0;
-    
-    std::function<void(InputEvent const & event)> callback = [&race, &control, slot_to_player](InputEvent const & event){
+    // Timestamp of the last sensor activation per member (for the sensor-flash effect).
+    std::vector<nanotime_t> sensor_flash_time(race.member_count(), std::numeric_limits<nanotime_t>::max());
+    std::function<void(InputEvent const & event)> callback = [&race, &control, slot_to_player, &sensor_flash_time](InputEvent const & event){
         if (event._dest >= DSENSOR0 && event._dest < DSENSOR0 + slot_to_player.size() && slot_to_player[event._dest - DSENSOR0] != std::numeric_limits<uint8_t>::max())
         {
+            sensor_flash_time[slot_to_player[event._dest - DSENSOR0]] = event._when;
             bool race_started = event._when > race.race_start_time;
             if (!race_started)
             {
@@ -1433,12 +1441,51 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
         }
        
         int32_t ylightpos = 50 - std::max(0,static_cast<int32_t>((current_time - race.race_start_time - 2000000) / 20000));
+        // Full-width color bars in the background, one per car at the car's height.
+        // Drawn before the member loop so they stay behind all cars and text.
+        // Each bar is brightest under its car and fades out toward both screen edges.
+        for (size_t i = 0; i < race.member_count(); ++i)
+        {
+            ALLEGRO_BITMAP *bar_bitmap = car_bitmaps[race.members[i]._slot];
+            int bar_place = race.members[i].round_times.size() == 0 ? race.member_count() : race.get_current_place(race.members[i]);
+            float bw = al_get_bitmap_width(bar_bitmap), bh = al_get_bitmap_height(bar_bitmap);
+            float bsh = 0.25 * display_width * bh * 0.9 / bw;
+            float bar_thickness = bsh / 3;
+            float bar_center = bar_place * 40 + 5;
+            float peak_x = left_border + column_width * i + column_width / 2;
+            ALLEGRO_COLOR col = CAR_COLORS[race.members[i]._slot];
+            for (float x = 0; x < display_width; x += 4)
+            {
+                float xc = x + 2;
+                float alpha = std::min(xc / peak_x, (display_width - xc) / (display_width - peak_x));
+                alpha = std::max(0.0f, std::min(1.0f, alpha));
+                al_draw_filled_rectangle(x, bar_center - bar_thickness/2, x + 4, bar_center + bar_thickness/2,
+                                         al_map_rgba_f(col.r * alpha, col.g * alpha, col.b * alpha, col.a * alpha));
+            }
+        }
         for (size_t i=0;i<race.member_count();i++)
         {
             race_data_item &race_member = race.members[i];
             int round = race.get_round(race_member);
             size_t column_pos = left_border+column_width*(i) + column_width / 2;
             bool finished = race.has_finished(race_member);
+            // Sensor-activation flash: a short-lived rectangle behind the numbers of the
+            // activated player's column. Fades in quickly, then fades out.
+            if (opt._sensor_flash)
+            {
+                nanotime_t since_flash = current_time - sensor_flash_time[i];
+                nanotime_t flash_total = 3 * frequency / 10;        // 300 ms
+                nanotime_t flash_fade_in = 6 * frequency / 100;     // 60 ms
+                if (since_flash >= 0 && since_flash < flash_total)
+                {
+                    float alpha = since_flash < flash_fade_in ? (float)since_flash / flash_fade_in
+                                                              : 1.0f - (float)(since_flash - flash_fade_in) / (flash_total - flash_fade_in);
+                    ALLEGRO_COLOR col = CAR_COLORS[race_member._slot];
+                    float flash_w = column_width;
+                    al_draw_filled_rectangle(column_pos - flash_w/2, table_top, column_pos + flash_w/2, table_top + row_height*5,
+                                             al_map_rgba_f(col.r * alpha, col.g * alpha, col.b * alpha, col.a * alpha));
+                }
+            }
             if (!race.all_finished() && finished)
             {
                 size_t blinks = (current_time - race_member.get_absolut_last_time())/1000000;
@@ -1457,11 +1504,61 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
                 int current_place = race_member.round_times.size() == 0 ? race.member_count() : race.get_current_place(race_member);
                 float w = al_get_bitmap_width(bitmap), h =al_get_bitmap_height(bitmap); 
                 float sh = 0.25 * display_width * h * 0.9 / w;
-                al_draw_scaled_bitmap(bitmap, 0, 0, w,h, column_pos - display_width * 0.25 * 0.45, current_place * 40 - sh/2+5, display_width * 0.25 * 0.9, sh, 0);
+                float car_top = current_place * 40 - sh/2+5;
+                al_draw_scaled_bitmap(bitmap, 0, 0, w,h, column_pos - display_width * 0.25 * 0.45, car_top, display_width * 0.25 * 0.9, sh, 0);
             }
             al_draw_text(font, FOREGROUND_COLOR, column_pos, table_top + row_height * 0,  ALLEGRO_ALIGN_LEFT, race_member.belongs_to_player->first_name.c_str());
-            al_draw_textf(font, FOREGROUND_COLOR, column_pos, table_top + row_height * 1, ALLEGRO_ALIGN_RIGHT, "%d",round);
-            al_draw_textf(font_small, FOREGROUND_COLOR, column_pos, table_top + row_height * 1+20, ALLEGRO_ALIGN_LEFT, "/%d",runden);
+            if (opt._round_rects)
+            {
+                // Replace the round number with a row of rectangles in the player's color:
+                // filled = finished rounds, striped = active round, empty = remaining rounds.
+                int filled_rounds = finished ? runden : std::max(0, round - 1);
+                bool show_active = !finished && round >= 1;
+                if (runden > 0)
+                {
+                    float rects_total_w = column_width * 0.8f;
+                    float gap = 4.0f;
+                    float rect_w = (rects_total_w - gap * (runden - 1)) / runden;
+                    float rect_h = 36.0f;
+                    float rects_left = column_pos - rects_total_w / 2;
+                    float rects_top = table_top + row_height * 1 + (row_height - rect_h) / 2;
+                    ALLEGRO_COLOR col = CAR_COLORS[race_member._slot];
+                    for (int k = 0; k < runden; ++k)
+                    {
+                        float left = rects_left + k * (rect_w + gap);
+                        if (k < filled_rounds)
+                        {
+                            al_draw_filled_rectangle(left, rects_top, left + rect_w, rects_top + rect_h,
+                                                     al_map_rgba_f(col.r, col.g, col.b, col.a));
+                            al_draw_rectangle(left, rects_top, left + rect_w, rects_top + rect_h,
+                                              al_map_rgba_f(col.r, col.g, col.b, col.a), 2.0f);
+                        }
+                        else if (show_active && k == filled_rounds)
+                        {
+                            // Vertical stripes inside an outlined box mark the active round.
+                            al_draw_rectangle(left, rects_top, left + rect_w, rects_top + rect_h,
+                                              al_map_rgba_f(col.r, col.g, col.b, col.a), 2.0f);
+                            const float inset = 2.0f;
+                            for (float x = left + inset; x < left + rect_w - inset - 0.01f; x += 6.0f)
+                            {
+                                float x_end = std::min(x + 3.0f, left + rect_w - inset);
+                                al_draw_filled_rectangle(x, rects_top + inset, x_end, rects_top + rect_h - inset,
+                                                         al_map_rgba_f(col.r, col.g, col.b, col.a));
+                            }
+                        }
+                        else
+                        {
+                            al_draw_rectangle(left, rects_top, left + rect_w, rects_top + rect_h,
+                                              al_map_rgba_f(col.r, col.g, col.b, col.a), 2.0f);
+                        }
+                    }
+                }
+            }
+            else
+            {
+                al_draw_textf(font, FOREGROUND_COLOR, column_pos, table_top + row_height * 1, ALLEGRO_ALIGN_RIGHT, "%d",round);
+                al_draw_textf(font_small, FOREGROUND_COLOR, column_pos, table_top + row_height * 1+20, ALLEGRO_ALIGN_LEFT, "/%d",runden);
+            }
 
             draw_time(font, finished || race_member.get_best_time_index() + 1== race_member.round_times.size() ? SELECTION_COLOR : FOREGROUND_COLOR, column_pos, table_top + row_height * 2, ALLEGRO_ALIGN_CENTER, time_format, finished ? race_member.get_best_time() : race_member.get_relative_last_time());
             draw_time(font, FOREGROUND_COLOR, column_pos, table_top + row_height * 3, ALLEGRO_ALIGN_CENTER, time_format, race_member.get_absolut_last_time() == std::numeric_limits<nanotime_t>::max() ? std::numeric_limits<nanotime_t>::max() : (race_member.get_absolut_last_time() - race.race_start_time));

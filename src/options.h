@@ -17,6 +17,8 @@ struct options_t
     uint32_t    _color_foreground;
     uint32_t    _color_selection;
     uint8_t     _max_player;
+    bool        _sensor_flash;
+    bool        _round_rects;
     std::array<uint8_t, 4> _input_pin;
 };
 

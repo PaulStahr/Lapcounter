@@ -93,7 +93,7 @@ EOF
 }
 
 shot() { # name
-    import -window root "$OUT/$1.png" >/dev/null 2>&1
+    import -window root png:- | convert png:- -crop 800x480+0+0 +repage "$OUT/$1.png" >/dev/null 2>&1
 }
 
 yellow_count() { # png x y w h -> number of selection-coloured pixels in the crop

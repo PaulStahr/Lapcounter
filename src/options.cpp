@@ -18,6 +18,8 @@ const char* color_background    = "color_background";
 const char* color_selection     = "color_selection";
 const char* input_pin_          = "input_pin_";
 const char* max_player          = "max_player";
+const char* sensor_flash        = "sensor_flash";
+const char* round_rects         = "round_rects";
 }
 
 std::istream & operator >> (std::istream & input, options_t & opt)
@@ -40,6 +42,8 @@ std::istream & operator >> (std::istream & input, options_t & opt)
             else if (name == opt_string::color_background)  {opt._color_background  = std::strtol(value.c_str(), nullptr, 16);}
             else if (name == opt_string::color_selection)   {opt._color_selection   = std::strtol(value.c_str(), nullptr, 16);}
             else if (name == opt_string::max_player)        {opt._max_player        = std::stoi(value);}
+            else if (name == opt_string::sensor_flash)      {opt._sensor_flash      = value == "true";}
+            else if (name == opt_string::round_rects)       {opt._round_rects       = value == "true";}
             else
             {
                 for (size_t i = 0; i < opt._input_pin.size(); ++i)
@@ -70,6 +74,8 @@ std::ostream & operator << (std::ostream & out, options_t const & opt)
     out << opt_string::color_background     << ':' << opt._color_background << std::endl;
     out << opt_string::color_selection      << ':' << opt._color_selection  << std::endl;
     out << opt_string::max_player           << ':' << opt._max_player       << std::endl;
+    out << opt_string::sensor_flash         << ':' << (opt._sensor_flash ? "true" : "false") << std::endl;
+    out << opt_string::round_rects          << ':' << (opt._round_rects ? "true" : "false") << std::endl;
     out << std::dec;
     for (size_t i = 0; i < opt._input_pin.size(); ++i)
     {
