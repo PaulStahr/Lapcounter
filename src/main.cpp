@@ -1499,6 +1499,7 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
                 finished_last_frame[i] = true;
                 firework._explosions.emplace_back(300, std::array<int32_t, 2>({0x10000*static_cast<int32_t>(column_pos + column_width / 2),  0x10000*(480 - (table_top + 30))}), std::array<int32_t, 2>({0,0}), 10000, firework._timestep, firework._gen);
             }
+            if (opt._car_sprites)
             {
                 ALLEGRO_BITMAP *bitmap = car_bitmaps[race_member._slot];
                 int current_place = race_member.round_times.size() == 0 ? race.member_count() : race.get_current_place(race_member);
@@ -1565,7 +1566,7 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
             
             draw_ptime(font_small, FOREGROUND_COLOR, column_pos + 10, table_top + row_height * 4, ALLEGRO_ALIGN_CENTER, time_format, race.timediff_to_first(race_member));
             //draw_time(FOREGROUND_COLOR, column_pos, table_top + row_height * 5, time_format, race_member.get_best_time());
-            if (finished)
+            if (opt._place_badges && finished)
             {
                 int place = race.get_place(race_member);
                 if (place != -1){

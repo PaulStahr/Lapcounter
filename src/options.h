@@ -19,6 +19,8 @@ struct options_t
     uint8_t     _max_player;
     bool        _sensor_flash;
     bool        _round_rects;
+    bool        _car_sprites;
+    bool        _place_badges;
     std::array<uint8_t, 4> _input_pin;
 };
 
