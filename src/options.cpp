@@ -22,6 +22,8 @@ const char* sensor_flash        = "sensor_flash";
 const char* round_rects         = "round_rects";
 const char* car_sprites         = "car_sprites";
 const char* place_badges        = "place_badges";
+const char* layout              = "layout";
+const char* race_font           = "race_font";
 }
 
 std::istream & operator >> (std::istream & input, options_t & opt)
@@ -48,6 +50,8 @@ std::istream & operator >> (std::istream & input, options_t & opt)
             else if (name == opt_string::round_rects)       {opt._round_rects       = value == "true";}
             else if (name == opt_string::car_sprites)        {opt._car_sprites       = value == "true";}
             else if (name == opt_string::place_badges)       {opt._place_badges      = value == "true";}
+            else if (name == opt_string::layout)             {opt._layout            = std::strtoul(value.c_str(), nullptr, 10) & 0xFF;}
+            else if (name == opt_string::race_font)          {opt._race_font         = std::strtoul(value.c_str(), nullptr, 10) & 0xFF;}
             else
             {
                 for (size_t i = 0; i < opt._input_pin.size(); ++i)
@@ -83,6 +87,8 @@ std::ostream & operator << (std::ostream & out, options_t const & opt)
     out << opt_string::round_rects          << ':' << (opt._round_rects ? "true" : "false") << std::endl;
     out << opt_string::car_sprites           << ':' << (opt._car_sprites ? "true" : "false") << std::endl;
     out << opt_string::place_badges          << ':' << (opt._place_badges ? "true" : "false") << std::endl;
+    out << opt_string::layout                 << ':' << (unsigned)opt._layout << std::endl;
+    out << opt_string::race_font               << ':' << (unsigned)opt._race_font << std::endl;
     out << std::dec;
     for (size_t i = 0; i < opt._input_pin.size(); ++i)
     {

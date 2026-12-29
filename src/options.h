@@ -21,6 +21,8 @@ struct options_t
     bool        _round_rects;
     bool        _car_sprites;
     bool        _place_badges;
+    uint8_t     _layout;         // race screen preset: 0 = classic, 1 = arcade (Pit Wall LED), 2 = japanese (Shoji)
+    uint8_t     _race_font;      // race number font: 0 = classic (Courier), 1 = Digi-Tech (default)
     std::array<uint8_t, 4> _input_pin;
 };
 
