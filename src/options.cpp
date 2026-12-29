@@ -43,7 +43,7 @@ std::istream & operator >> (std::istream & input, options_t & opt)
             else if (name == opt_string::color_foreground)  {opt._color_foreground  = std::strtol(value.c_str(), nullptr, 16);}
             else if (name == opt_string::color_background)  {opt._color_background  = std::strtol(value.c_str(), nullptr, 16);}
             else if (name == opt_string::color_selection)   {opt._color_selection   = std::strtol(value.c_str(), nullptr, 16);}
-            else if (name == opt_string::max_player)        {opt._max_player        = std::stoi(value);}
+            else if (name == opt_string::max_player)        {opt._max_player        = (uint8_t)(std::strtoul(value.c_str(), nullptr, 10) & 0xFF);}
             else if (name == opt_string::sensor_flash)      {opt._sensor_flash      = value == "true";}
             else if (name == opt_string::round_rects)       {opt._round_rects       = value == "true";}
             else if (name == opt_string::car_sprites)        {opt._car_sprites       = value == "true";}
@@ -54,7 +54,7 @@ std::istream & operator >> (std::istream & input, options_t & opt)
                 {
                     if (name == opt_string::input_pin_ + std::to_string(i))
                     {
-                        opt._input_pin[i] = std::stoi(value);
+                        opt._input_pin[i] = (uint8_t)(std::strtoul(value.c_str(), nullptr, 10) & 0xFF);
                         break;
                     }
                 }
@@ -67,7 +67,7 @@ std::istream & operator >> (std::istream & input, options_t & opt)
 std::ostream & operator << (std::ostream & out, options_t const & opt)
 {
     out << std::dec;
-    out << opt_string::max_player           << ':' << (opt._debug_overlay ? "true" : "false") << std::endl;
+    out << opt_string::debug_overlay        << ':' << (opt._debug_overlay ? "true" : "false") << std::endl;
     out << opt_string::led_stripe_count     << ':' << opt._led_stripe_count << std::endl;
     out << std::hex;
     out << opt_string::led_stripe_prestart  << ':' << opt._led_stripe_prestart << std::endl;
@@ -77,7 +77,8 @@ std::ostream & operator << (std::ostream & out, options_t const & opt)
     out << opt_string::color_foreground     << ':' << opt._color_foreground << std::endl;
     out << opt_string::color_background     << ':' << opt._color_background << std::endl;
     out << opt_string::color_selection      << ':' << opt._color_selection  << std::endl;
-    out << opt_string::max_player           << ':' << opt._max_player       << std::endl;
+    out << std::dec;
+    out << opt_string::max_player           << ':' << (unsigned)opt._max_player       << std::endl;
     out << opt_string::sensor_flash         << ':' << (opt._sensor_flash ? "true" : "false") << std::endl;
     out << opt_string::round_rects          << ':' << (opt._round_rects ? "true" : "false") << std::endl;
     out << opt_string::car_sprites           << ':' << (opt._car_sprites ? "true" : "false") << std::endl;
@@ -85,7 +86,7 @@ std::ostream & operator << (std::ostream & out, options_t const & opt)
     out << std::dec;
     for (size_t i = 0; i < opt._input_pin.size(); ++i)
     {
-        out << opt_string::input_pin_ << std::to_string(i) << ':' << opt._input_pin[i] << std::endl;
+        out << opt_string::input_pin_ << std::to_string(i) << ':' << (unsigned)opt._input_pin[i] << std::endl;
     }
     return out;
 }
