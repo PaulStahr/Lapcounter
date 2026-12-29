@@ -29,8 +29,9 @@ private:
     std::condition_variable cv;
     std::vector<std::function<void (InputEvent const &)> > callbacks;
     InputEvent last_event;
+    bool event_pending;
 public:
-    InputHandler() : _is_valid(true),last_event(DUNDEF, 0){}
+    InputHandler() : _is_valid(true),last_event(DUNDEF, 0),event_pending(false){}
     
     void register_callback(std::function<void (InputEvent const &)> callback);
     

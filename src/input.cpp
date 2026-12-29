@@ -35,7 +35,11 @@ void InputHandler::unregister_callback(std::function<void (InputEvent const &)> 
 InputEvent InputHandler::wait_for_event()
 {
     std::unique_lock<std::mutex> lck(mtx);
-    cv.wait(lck);//TODO could be waked spontanously
+    // Wait until an event has actually been queued. The predicate makes the
+    // wait immune to spurious wakeups and to events that were stored while
+    // this thread was not yet blocked (which were previously lost).
+    cv.wait(lck,[this]{ return event_pending; });
+    event_pending = false;
     return last_event;
 }
 
@@ -43,6 +47,7 @@ void InputHandler::call(InputEvent const & event)
 {
     std::unique_lock<std::mutex> lck(mtx);
     last_event = event;
+    event_pending = true;
     cv.notify_all();
     for (std::function<void (InputEvent const &)> & callback : callbacks)
     {
