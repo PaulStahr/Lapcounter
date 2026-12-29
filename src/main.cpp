@@ -56,16 +56,12 @@ SOFTWARE.
 #include "options.h"
 #include "performance_counter.h"
 #include "firework.h"
+#include "led_stripe.h"
 #include "main.h"
 #include "input.h"
 #ifdef RASPBERRY_PI
 extern "C" {
 #include <wiringPi.h>
-}
-#endif
-#ifdef LEDSTRIPE
-extern "C" {
-#include "ws2811.h"
 }
 #endif
 // #port1 378
@@ -171,33 +167,7 @@ static int click_box_hit(click_box const *boxes, size_t count, int x, int y)
 }
 
 #ifdef LEDSTRIPE
-static ws2811_t *ws2811;
-struct led_stripe_t
-{
-    bool _dirty = false;
-    uint32_t * begin()              {return ws2811->channel[0].leds;}
-    uint32_t * end()                {return ws2811->channel[0].leds + ws2811->channel[0].count;}
-    uint32_t const * begin() const  {return ws2811->channel[0].leds;}
-    uint32_t const * end()   const  {return ws2811->channel[0].leds + ws2811->channel[0].count;}
-    size_t size() const             {return ws2811->channel[0].count;}
-    void render()                   {if (_dirty){ws2811_render(ws2811);_dirty = false;}}
-    uint32_t        & operator[] (size_t index)      {return ws2811->channel[0].leds[index];}
-    uint32_t const  & operator[] (size_t index) const{return ws2811->channel[0].leds[index];}
-};
-#else
-struct led_stripe_t
-{
-    bool _dirty;
-    std::vector<uint32_t> _leds = std::vector<uint32_t>(10);
-    uint32_t * begin()              {return _leds.data();}
-    uint32_t * end()                {return _leds.data() + _leds.size();}
-    uint32_t const * begin() const  {return _leds.data();}
-    uint32_t const * end()   const  {return _leds.data() + _leds.size();}
-    size_t size() const             {return _leds.size();}
-    void render(){_dirty = false;}
-    uint32_t        & operator[] (size_t index)     {return _leds[index];}
-    uint32_t const  & operator[] (size_t index)const{return _leds[index];}
-};
+ws2811_t *ws2811;
 #endif
 
 static const overlay_button buttons[6] = {

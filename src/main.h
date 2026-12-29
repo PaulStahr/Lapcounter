@@ -3,7 +3,7 @@
 
 #include "input.h"
 
-struct led_stripe_t;
+#include "led_stripe.h"
 
 ALLEGRO_DISPLAY* init(InputHandler &);
 int splash_screen(InputHandler &, led_stripe_t &);
