@@ -29,8 +29,44 @@ endif
 # library when it is actually present (e.g. older Boost on the Pi).
 BOOST_SYSTEM := $(shell ldconfig -p 2>/dev/null | grep -q libboost_system && echo -lboost_system)
 
-CFILES:=serialize.cpp  server.cpp loghtml.cpp options.cpp query_performance_counter.cpp performance_counter.cpp data.cpp tournee_plan.cpp tournee_plan_creator.cpp tournee_plan_approximation_creator.cpp tournee_plan_brute_force_creator.cpp firework.cpp input.cpp
+CFILES:=serialize.cpp  server.cpp loghtml.cpp options.cpp query_performance_counter.cpp performance_counter.cpp data.cpp tournee_plan.cpp tournee_plan_creator.cpp tournee_plan_approximation_creator.cpp tournee_plan_brute_force_creator.cpp firework.cpp input.cpp themes.cpp
 OFILES:=$(foreach f,$(CFILES),$(BUILD)/$(subst .cpp,.o,$f))
+
+# Theme artwork: SVG sources live in "AI Export/" and are rendered to PNG under
+# are rendered to PNG under $(BUILD)/themes/ at build time so the Allegro
+# app can load them without committing generated images. The source directory
+# name contains a space, which GNU make cannot express in a target or
+# prerequisite, so a space-free symlink into $(BUILD) is used to reference the
+# sources. One PNG target per SVG is generated below, so make tracks each
+# file individually and only re-renders what actually changed.
+SVG_SRC := AI Export
+SVG_LINK := $(BUILD)/svg-src
+
+$(SVG_LINK): | $(BUILD)
+	@rm -rf $@ && ln -s "../$(SVG_SRC)" $@
+
+# Space-free list of the SVG sources, relative to the symlink; empty when the
+# artwork directory is absent (e.g. fresh clone without it).
+SVG_FILES := $(shell cd "$(SVG_SRC)" 2>/dev/null && find . -name '*.svg' | sort)
+SVG_PNGS := $(patsubst ./%.svg,$(BUILD)/themes/%.png,$(SVG_FILES))
+
+define svg_png_rule
+$(BUILD)/themes/$$(patsubst ./%.svg,%.png,$(1)): $(SVG_LINK) $(SVG_LINK)/$(1:./%=%)
+	@mkdir -p $$(dir $$@)
+	@inkscape --export-type=png --export-dpi=96 --export-filename="$$@" "$(SVG_LINK)/$(1:./%=%)" >/dev/null
+endef
+$(foreach f,$(SVG_FILES),$(eval $(call svg_png_rule,$(f))))
+
+# Fonts used by the themes are copied verbatim into the build tree. Listed via
+# shell (not wildcard) because the source directory name contains a space.
+SVG_FONT_SRCS := $(shell cd "$(SVG_SRC)" 2>/dev/null && find . \( -name '*.ttf' -o -name '*.otf' \) | sort)
+THEME_ASSETS := $(SVG_PNGS) $(if $(SVG_FONT_SRCS),$(BUILD)/themes/fonts)
+
+ifneq ($(SVG_FONT_SRCS),)
+$(BUILD)/themes/fonts: $(SVG_LINK) $(addprefix $(SVG_LINK)/,$(SVG_FONT_SRCS)) | $(BUILD)
+	@mkdir -p $@
+	@cp $(addprefix $(SVG_LINK)/,$(SVG_FONT_SRCS)) $@/
+endif
 
 define built_object
 $(BUILD)/$(subst .cpp,.o,$f): $(SRC)/$f $(SRC)/$(subst .cpp,.h,$f) | $(BUILD)
@@ -54,10 +90,10 @@ $(BUILD)/mainpi.o: $(SRC)/main.cpp | $(BUILD)
 $(DOC)/documentation.pdf: $(DOC)/documentation.tex
 	pdflatex -output-directory $(DOC)/ $(DOC)/documentation.tex
 
-program: $(BUILD)/main.o $(OFILES) $(THIRDPARTY_OBJS)
+program: $(BUILD)/main.o $(OFILES) $(THIRDPARTY_OBJS) $(THEME_ASSETS)
 	g++ $(OFILES) $(THIRDPARTY_OBJS) $(BUILD)/main.o $(CFLAGS) $(allegro-config --libs) -lallegro $(ALLEGRO_FLAGS) -lboost_thread $(BOOST_SYSTEM) -lglut -lGL -o program
 
-programpi: $(BUILD)/mainpi.o $(OFILES) $(THIRDPARTY_OBJS)
+programpi: $(BUILD)/mainpi.o $(OFILES) $(THIRDPARTY_OBJS) $(THEME_ASSETS)
 	g++ $(OFILES) $(THIRDPARTY_OBJS) $(BUILD)/mainpi.o -g $(CFLAGS) $(allegro-config --libs) -DRASPBERRY_PI -lwiringPi -lallegro $(ALLEGRO_FLAGS) -lboost_thread $(BOOST_SYSTEM) -lglut -lGL -o programpi libws2811.a
 
 define build_plan
@@ -88,3 +124,5 @@ clean:
 	rm -f $(BUILD)/*.o
 	rm -f program
 	rm -f programpi
+	rm -rf $(BUILD)/themes
+	rm -f $(SVG_LINK)
