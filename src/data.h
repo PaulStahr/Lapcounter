@@ -64,11 +64,22 @@ template <>
 std::istream & read_value(std::istream & in, race_item & value);
 }
 
+// Themed start signal ("Startampel") state. The racing loop updates this
+// every tick (it owns the sequence timing and the sounds); the layouts are
+// dumb renderers that draw whatever is stored here.
+struct start_signal_state_t
+{
+    size_t red_count = 0;    // lit red lights (0..5)
+    bool   all_green = false;
+    double slide = 0.0;      // exit-slide progress, 0..1 (1 = fully off-screen)
+};
+
 class race_item{
     public:
     race_item(size_t rounds);
     std::vector<race_data_item> members;
     nanotime_t race_start_time;
+    start_signal_state_t start_signal;
     size_t member_count() const;
     
     int get_place(race_data_item const & item) const;
