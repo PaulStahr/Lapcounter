@@ -4,6 +4,10 @@
 # by re-vendoring the upstream source and committing it here.
 CFLAGS= -Wall -Wextra -pedantic -g -O2 -fopenmp -std=c++14 -pthread -Ithird_party/cpp-httplib -Ithird_party/qrcodegen
 CFLAGS += -DNDEBUG
+# -Wno-psabi: ARM GCC >= 7.1 (e.g. 8 on Raspberry Pi OS) prints "parameter
+# passing ... changed in GCC 7.1" notes for struct-by-value calls; the whole
+# program is built with a single toolchain, so there is no ABI mixing to worry about.
+CFLAGS += -Wno-psabi
 
 SRC := src
 BUILD := build
@@ -16,13 +20,13 @@ DOC := doc
 
 CC:=g++
 
+# Allegro 5.0 and 5.2.x ship identical pkg-config names (allegro-5,
+# allegro_main-5, ...), so one definition works on all build machines.
+ALLEGRO_FLAGS := $(shell pkg-config --cflags --libs allegro-5 allegro_main-5 allegro_primitives-5 allegro_ttf-5 allegro_font-5 allegro_audio-5 allegro_acodec-5 allegro_image-5)
+
 UNAME := $(shell uname -m)
 ifeq ($(UNAME), armv7l)
-ALLEGRO_FLAGS := $(shell pkg-config --cflags --libs allegro-5.0 allegro_main-5.0 allegro_primitives-5.0 allegro_ttf-5.0 allegro_font-5.0 allegro_audio-5.0 allegro_acodec-5.0 allegro_image-5.0)
 CFLAGS += -DLEDSTRIPE
-endif
-ifeq ($(UNAME), x86_64)
-ALLEGRO_FLAGS := $(shell pkg-config --cflags --libs allegro-5 allegro_main-5 allegro_primitives-5 allegro_ttf-5 allegro_font-5 allegro_audio-5 allegro_acodec-5 allegro_image-5)
 endif
 
 # boost_system is header-only since Boost 1.69; only link the compiled

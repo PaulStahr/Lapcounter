@@ -600,7 +600,7 @@ static void seed_default_sound_events()
     sound_events["countdown_go"]    = sound_entry{"sounds/beep2.wav", 1.0f, nullptr};
     sound_events["false_start"]     = sound_entry{"sounds/beep4.wav", 1.0f, nullptr};
     sound_events["lap"]             = sound_entry{"sounds/beep3.wav", 1.0f, nullptr};
-    sound_events["finish_applause"] = sound_entry{"sounds/beep4.wav", 1.0f, nullptr};
+    sound_events["finish_applause"] = sound_entry{"sounds/finish.wav", 1.0f, nullptr};
     sound_events["firework_0"]      = sound_entry{"sounds/start.wav", 1.0f, nullptr};
     sound_events["firework_1"]      = sound_entry{"sounds/start2.wav",1.0f, nullptr};
 }
