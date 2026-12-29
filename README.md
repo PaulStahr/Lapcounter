@@ -11,7 +11,8 @@ Notes for people continuing the work, not a user manual.
 
 ### Code map
 
-- `src/main.cpp`: the bulk of the app — display, menus, race loop, drawing.
+- `src/main.cpp`: the bulk of the app — display, menus, race loop.
+- `src/themes.cpp/.h`: the race screen layouts (classic, Pit Wall LED, Shoji) — times table, car sprites, starting lights, start signal and finish gates. Dumb renderers: the race loop in main.cpp owns all timing and state.
 - `src/options.cpp/.h`: `options.txt` parsing and write-back.
 - `src/tournee_plan*.cpp`: race schedule generation (brute force / approximation).
 - `src/server.cpp`: the web UI (cpp-httplib).
@@ -21,6 +22,7 @@ Notes for people continuing the work, not a user manual.
 
 - `make program` builds the desktop binary, `make programpi` the Raspberry Pi one. The Makefile switches on `uname -m`: armv7l adds `-DLEDSTRIPE` and links wiringPi plus the WS2811 LED stripe.
 - C++14 with Allegro 5 (primitives/ttf/font/audio/addons), boost_thread, OpenMP.
+- Theme artwork: SVG sources in `AI Export/` are rendered to PNG under `build/themes/` with inkscape (a make target per SVG), and the fonts in `AI Export/fonts/` are copied over. The visual spec for the layouts lives in `AI Export/layout/`.
 - Third-party code (cpp-httplib, Nayuki qrcodegen) is vendored in `third_party/` on purpose: the build must work offline at race venues. Update by re-vendoring and committing.
 
 ### One event stream for all input
@@ -34,6 +36,7 @@ Every screen consumes the same destinations (DUP/DDOWN/DLEFT/DRIGHT/DENTER/DBACK
 ### Race model semantics
 
 - Crossings = laps + 1: the first crossing only starts the race; an N-lap race finishes on the (N+1)-th crossing.
+- The start signal (Startampel) runs on a fixed sequence; all-green lands exactly on `race_start_time`, so a crossing before green is a false start. All layouts render the same state (owned by the race loop) in their own style, and the web API publishes it.
 - `sensorN` maps to slot N-1.
 - Car body colours are defined in code (`CAR_COLORS` in main.cpp), matched to the car sprites; they are not sampled from the bitmaps.
 
@@ -41,7 +44,7 @@ Every screen consumes the same destinations (DUP/DDOWN/DLEFT/DRIGHT/DENTER/DBACK
 
 - `options.txt` is `key:value`; it is only rewritten when the user saves from the in-app options menu.
 - Adding an option means: a field in `options_t` (src/options.h), a name constant plus parse and write-back lines in src/options.cpp, a key in options.txt, and a guard where it is used (mostly main.cpp).
-- Known pre-existing bugs in the save path of src/options.cpp, deliberately left alone: `max_player` is also written once with the `debug_overlay` value, and uint8_t fields are streamed as raw bytes.
+- `layout` (0 classic / 1 Pit Wall LED / 2 Shoji) and `race_font` (0 classic / 1 Digi-Tech) select the race screen preset and the race-number font; they are changed in the "UI Settings" screen reached from the options menu.
 
 ### Testing
 
