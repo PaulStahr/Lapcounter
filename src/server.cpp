@@ -86,7 +86,8 @@ std::string escape_json(const std::string & s) {
 struct RaceStateStoreImpl {
     explicit RaceStateStoreImpl(nanotime_t freq)
         : version(0), frequency(freq), active(false), all_finished(false),
-          rounds(0), start_delta(0), shutdown(false) {}
+          rounds(0), start_delta(0), start_red_count(0), start_all_green(false),
+          shutdown(false) {}
 
     mutable std::mutex mtx;
     std::condition_variable cv;
@@ -97,6 +98,8 @@ struct RaceStateStoreImpl {
     bool all_finished;
     uint64_t rounds;
     nanotime_t start_delta; // race_start_time - QPC_now at publish
+    uint64_t start_red_count;
+    bool start_all_green;
     bool shutdown;
     std::string cached_status;
     std::vector<RacePlayerStatus> players;
@@ -107,6 +110,8 @@ namespace {
 std::string build_race_status(std::vector<RacePlayerStatus> const & players,
                               uint64_t rounds, bool all_finished,
                               nanotime_t start_delta, nanotime_t frequency,
+                              uint64_t start_red_count = 0,
+                              bool start_all_green = false,
                               bool active = true) {
     std::ostringstream out;
     out << "{\"active\":" << (active ? "true" : "false") << ","
@@ -114,6 +119,8 @@ std::string build_race_status(std::vector<RacePlayerStatus> const & players,
         << "\"rounds\":" << rounds << ","
         << "\"frequency\":" << frequency << ","
         << "\"start_delta\":" << start_delta << ","
+        << "\"start_red_count\":" << start_red_count << ","
+        << "\"start_all_green\":" << (start_all_green ? "true" : "false") << ","
         << "\"players\":[";
     for (size_t i = 0; i < players.size(); ++i) {
         if (i) out << ',';
@@ -178,11 +185,15 @@ uint64_t RaceStateStore::publish(RaceStatus const & status) {
         impl_->all_finished = status.all_finished;
         impl_->rounds = status.rounds;
         impl_->start_delta = status.start_delta;
+        impl_->start_red_count = status.start_red_count;
+        impl_->start_all_green = status.start_all_green;
         impl_->players = status.players;
         impl_->cached_status = build_race_status(status.players, status.rounds,
                                                  status.all_finished,
                                                  status.start_delta,
                                                  impl_->frequency,
+                                                 status.start_red_count,
+                                                 status.start_all_green,
                                                  status.active);
         v = ++impl_->version;
     }
@@ -197,6 +208,8 @@ RaceStatus RaceStateStore::snapshot() const {
     status.all_finished = impl_->all_finished;
     status.rounds = impl_->rounds;
     status.start_delta = impl_->start_delta;
+    status.start_red_count = impl_->start_red_count;
+    status.start_all_green = impl_->start_all_green;
     status.players = impl_->players;
     return status;
 }
@@ -278,6 +291,8 @@ void WebServer::start() {
                                            status.start_delta,
                                            impl_->store ? impl_->store->frequency()
                                                        : 1,
+                                           status.start_red_count,
+                                           status.start_all_green,
                                            status.active),
                         "application/json");
     });

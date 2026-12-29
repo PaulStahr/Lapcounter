@@ -63,6 +63,9 @@ struct RaceStatus {
     // race_start_time - QueryPerformanceCounter() at publish time, in µs.
     // Positive during the countdown, negative once the race started.
     int64_t start_delta = 0;
+    // Themed start signal ("Startampel") state, as held in the race data.
+    uint64_t start_red_count = 0;
+    bool start_all_green = false;
     std::vector<RacePlayerStatus> players;
 };
 
