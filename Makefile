@@ -29,7 +29,7 @@ endif
 # library when it is actually present (e.g. older Boost on the Pi).
 BOOST_SYSTEM := $(shell ldconfig -p 2>/dev/null | grep -q libboost_system && echo -lboost_system)
 
-CFILES:=serialize.cpp  server.cpp loghtml.cpp options.cpp query_performance_counter.cpp performance_counter.cpp data.cpp tournee_plan.cpp tournee_plan_creator.cpp tournee_plan_approximation_creator.cpp tournee_plan_brute_force_creator.cpp firework.cpp input.cpp themes.cpp
+CFILES:=serialize.cpp server.cpp loghtml.cpp options.cpp query_performance_counter.cpp performance_counter.cpp data.cpp tournee_plan.cpp tournee_plan_creator.cpp tournee_plan_approximation_creator.cpp tournee_plan_brute_force_creator.cpp firework.cpp input.cpp themes.cpp
 OFILES:=$(foreach f,$(CFILES),$(BUILD)/$(subst .cpp,.o,$f))
 
 # Theme artwork: SVG sources live in "AI Export/" and are rendered to PNG under
@@ -54,6 +54,7 @@ define svg_png_rule
 $(BUILD)/themes/$$(patsubst ./%.svg,%.png,$(1)): $(SVG_LINK) $(SVG_LINK)/$(1:./%=%)
 	@mkdir -p $$(dir $$@)
 	@inkscape --export-type=png --export-dpi=96 --export-filename="$$@" "$(SVG_LINK)/$(1:./%=%)" >/dev/null
+sprites: $(BUILD)/themes/$$(patsubst ./%.svg,%.png,$(1))
 endef
 $(foreach f,$(SVG_FILES),$(eval $(call svg_png_rule,$(f))))
 

@@ -57,6 +57,7 @@ SOFTWARE.
 #include "performance_counter.h"
 #include "firework.h"
 #include "led_stripe.h"
+#include "themes.h"
 #include "main.h"
 #include "input.h"
 #ifdef RASPBERRY_PI
@@ -73,6 +74,12 @@ ALLEGRO_FONT *font_tiny;  // extra-small labels next to the QR code in the menu
 ALLEGRO_FONT *font;
 ALLEGRO_FONT *font_big;
 ALLEGRO_FONT *font_control;
+// Digi-Tech 7 (AI Export/fonts/digit-tech.7.otf): the LED number font for the
+// race screen. Loaded at the same sizes as font / font_small / font_big so the
+// race_font option can swap the number rows over at draw time.
+ALLEGRO_FONT *font_digitech;
+ALLEGRO_FONT *font_digitech_small;
+ALLEGRO_FONT *font_digitech_big;
 ALLEGRO_BITMAP* car_bitmaps[4];
 ALLEGRO_BITMAP* splash_bitmap;
 ALLEGRO_BITMAP* qr_bitmap = nullptr; // QR code pointing at the web UI, drawn in the menu corner
@@ -452,7 +459,13 @@ static std::string format_time_string(nanotime_t time)
 
 // Builds the display snapshot that is pushed to the web UI. Mirrors the
 // columns of print_table(): place, round, all, time, last, best.
-static RaceStatus make_race_status(race_item const & race)
+// Milliseconds as a tick offset (declared in main.h; also used by themes.cpp).
+nanotime_t ticks_for_ms(size_t ms)
+{
+    return nanotime_t(ms) * frequency / 1000;
+}
+
+RaceStatus make_race_status(race_item const & race)
 {
     nanotime_t current_time = QueryPerformanceCounter();
     RaceStatus status;
@@ -461,6 +474,8 @@ static RaceStatus make_race_status(race_item const & race)
     status.rounds = race.rounds;
     // race_start_time - now: positive during the countdown, negative after.
     status.start_delta = race.race_start_time - current_time;
+    status.start_red_count = race.start_signal.red_count;
+    status.start_all_green = race.start_signal.all_green;
     bool race_started = current_time > race.race_start_time;
     status.players.reserve(race.members.size());
     for (race_data_item const & race_member : race.members)
@@ -674,7 +689,7 @@ static void load_sound_samples()
     }
 }
 
-static void play_event(const std::string & event)
+void play_event(const std::string & event)
 {
     std::map<std::string, sound_entry>::const_iterator it = sound_events.find(event);
     if (it == sound_events.end() || !it->second.sample) return;
@@ -721,6 +736,20 @@ ALLEGRO_DISPLAY * init(InputHandler & handler){
     font = al_load_ttf_font("fonts/courbd.ttf",50,0 );
     font_big = al_load_ttf_font("fonts/courbd.ttf",70,0 );
     font_control = al_load_ttf_font("fonts/courbd.ttf",50,0 );
+    // The Makefile copies the theme fonts (including Digi-Tech) from "AI Export"
+    // into build/themes/fonts/, the same place gates_t loads Capture-It from.
+    font_digitech       = al_load_ttf_font("build/themes/fonts/digit-tech.7.otf",50,0 );
+    font_digitech_small = al_load_ttf_font("build/themes/fonts/digit-tech.7.otf",30,0 );
+    font_digitech_big   = al_load_ttf_font("build/themes/fonts/digit-tech.7.otf",70,0 );
+    if (!font_digitech || !font_digitech_small || !font_digitech_big)
+    {
+        // Missing or unreadable Digi-Tech file: fall back to the classic Courier
+        // numbers instead of drawing with a null font.
+        std::cerr<<"Could not load the Digi-Tech font, race numbers stay classic."<<std::endl;
+        font_digitech       = font;
+        font_digitech_small = font_small;
+        font_digitech_big   = font_big;
+    }
     display_height = al_get_display_height(display);
     display_width = al_get_display_width(display);
     std::ifstream optionfile("options.txt");
@@ -967,6 +996,74 @@ int tournee(InputHandler & input){
     }    
 }
 
+// Dedicated screen for the look of the race display. It offers a "Preset" row
+// and a "Race font" row (both cycled with left/right) plus a "Save" row.
+// Individual element toggles (car sprites, place badges, ...) will be added as
+// further rows later: bump num_rows and add a draw line + a key case for each one.
+int ui_settings(InputHandler & input){
+    size_t selected = 0;
+    static const char * const preset_names[3] = {"Classic", "Arcade", "Japanese"};
+    static const char * const font_names[2] = {"Classic", "Digi-Tech"};
+    const size_t num_rows = 3;  // Preset, Race font, Save
+    size_t row_height = display_height / (num_rows + 1);
+    // Clickable area of each row (full width band around the text).
+    std::vector<click_box> boxes;
+    {
+        float line_height = al_get_font_line_height(font);
+        for (size_t i = 0; i < num_rows; ++i)
+            boxes.push_back(click_box(0, row_height * (i + 1) - 10, display_width, row_height * (i + 1) + line_height + 10, i));
+    }
+    while (true){
+        al_clear_to_color(BACKGROUND_COLOR);
+        // Guard against an out-of-range _layout (e.g. a stale file) so we
+        // never read preset_names out of bounds.
+        size_t preset = opt._layout < 3 ? opt._layout : 0;
+        size_t race_font = opt._race_font < 2 ? opt._race_font : 0;
+        al_draw_textf(font, selected == 0 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height, ALLEGRO_ALIGN_CENTRE,
+                      "Preset: %s", preset_names[preset]);
+        al_draw_textf(font, selected == 1 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height * 2, ALLEGRO_ALIGN_CENTRE,
+                      "Race font: %s", font_names[race_font]);
+        al_draw_text (font, selected == 2 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height * 3, ALLEGRO_ALIGN_CENTRE, "Save");
+
+        draw_screen_keyboard();
+        al_flip_display();
+        InputEvent event = input.wait_for_event();
+        bool activate = false;
+        switch (event._dest)
+        {
+            case DUP:   selected = (selected + num_rows - 1) % num_rows; break;
+            case DDOWN: selected = (selected + 1) % num_rows; break;
+            case DCLICK:
+            {
+                int hit = click_box_hit(boxes.data(), boxes.size(), event._x, event._y);
+                if (hit >= 0)
+                {
+                    if (hit == (int)selected) activate = true;
+                    else selected = hit;
+                }
+                break;
+            }
+            case DRIGHT:
+                if (selected == 0) {opt._layout = (uint8_t)((opt._layout + 1) % 3);}
+                else if (selected == 1) {opt._race_font = (uint8_t)((opt._race_font + 1) % 2);}
+                break;
+            case DLEFT:
+                if (selected == 0) {opt._layout = (uint8_t)((opt._layout + 2) % 3);}
+                else if (selected == 1) {opt._race_font = (uint8_t)((opt._race_font + 1) % 2);}
+                break;
+            case DBACK: return 0;
+            case DENTER: activate = true; break;
+            default: break;
+        }
+        if (activate && selected == 2)
+        {
+            std::ofstream optionfile("options.txt");
+            optionfile << opt;
+            optionfile.close();
+        }
+    }
+}
+
 int options(InputHandler & input){
     size_t selected = 0;
     size_t row_height = display_height / 6;
@@ -974,16 +1071,17 @@ int options(InputHandler & input){
     std::vector<click_box> boxes;
     {
         float line_height = al_get_font_line_height(font);
-        for (size_t i = 0; i < 5; ++i)
-            boxes.push_back(click_box(0, row_height * (i + 1) - 10, display_width, row_height * (i + 1) + line_height + 10, i));
+        for (size_t i = 0; i < 6; ++i)
+            boxes.push_back(click_box(0, row_height * i - 10, display_width, row_height * i + line_height + 10, i));
     }
     while (true){
         al_clear_to_color(BACKGROUND_COLOR);
         for (size_t i = 0; i < 4; ++i)
         {
-            al_draw_textf(font, selected == i ? SELECTION_COLOR : FOREGROUND_COLOR,display_width/2, row_height * (i + 1),ALLEGRO_ALIGN_CENTRE, "InputPin %u %u", static_cast<uint32_t>(i), static_cast<uint32_t>(opt._input_pin[i]));
+            al_draw_textf(font, selected == i ? SELECTION_COLOR : FOREGROUND_COLOR,display_width/2, row_height * i,ALLEGRO_ALIGN_CENTRE, "InputPin %u %u", static_cast<uint32_t>(i), static_cast<uint32_t>(opt._input_pin[i]));
         }
-        al_draw_textf(font, selected == 4 ? SELECTION_COLOR : FOREGROUND_COLOR,display_width/2, row_height * (5),ALLEGRO_ALIGN_CENTRE, "Save");
+        al_draw_text (font, selected == 4 ? SELECTION_COLOR : FOREGROUND_COLOR,display_width/2, row_height * 4,ALLEGRO_ALIGN_CENTRE, "UI Settings");
+        al_draw_textf(font, selected == 5 ? SELECTION_COLOR : FOREGROUND_COLOR,display_width/2, row_height * 5,ALLEGRO_ALIGN_CENTRE, "Save");
         
         draw_screen_keyboard();
         al_flip_display();
@@ -1003,13 +1101,21 @@ int options(InputHandler & input){
                 }
                 break;
             }
-            case DRIGHT:if (selected < 4){++opt._input_pin[selected];}break;
-            case DLEFT: if (selected < 4){--opt._input_pin[selected];}break;                    
+            case DRIGHT:
+                if (selected < 4)          {++opt._input_pin[selected];}
+                break;
+            case DLEFT:
+                if (selected < 4)          {--opt._input_pin[selected];}
+                break;
             case DBACK:return 0;
             case DENTER: activate = true; break;
             default: break;
         }
         if (activate && selected == 4)
+        {
+            ui_settings(input);
+        }
+        else if (activate && selected == 5)
         {
             std::ofstream optionfile("options.txt");
             optionfile << opt;
@@ -1306,26 +1412,35 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
             slot_to_player[i] = std::numeric_limits<uint8_t>::max();
         }
     }
-    uint16_t bottom_border = 0;
-    uint16_t table_top = 120;
-    uint16_t row_height = (display_height-table_top-bottom_border)/5;//Todo
+    // Layout metrics; the loop itself only needs these for the firework explosion position.
+    uint16_t table_top = 120 + 30;
     uint16_t left_border = 5;
     uint16_t right_border = 5;
     uint16_t column_width = (display_width-left_border-right_border)/(race.members.size());
-    table_top += 30;
     debug_overlay_t debug_overlay;
     
-    size_t visible_lights = 0;
-    size_t time_format = 1;
+    // Every layout has a start signal; they only differ in appearance. The
+    // classic layout draws the plain countdown band, the themed layouts
+    // (Pit Wall LED, Shoji) the themed frame with glass lenses. Both are
+    // dumb renderers of race.start_signal, updated above.
+    bool themed = opt._layout != 0;
+    classic_layout_t classic_layout;
+    themed_layout_t themed_layout(opt._layout == 2 ? "shoji" : "pit-wall-led");
+    // Goal gates (UI_CONCEPT.md section 6) exist only for the themed layouts;
+    // an empty theme string disables them for the classic layout.
+    gates_t gates(themed ? (opt._layout == 2 ? "shoji" : "pit-wall-led") : std::string());
     race.race_start_time = QueryPerformanceCounter() + frequency * 7;
+    // Start signal ("Startampel", UI_CONCEPT.md section 4): the sequence
+    // starts 5.05 s before the official start so the all-green moment lands
+    // exactly on race_start_time. This loop owns the timing and the sounds
+    // for every layout; the layouts are dumb renderers of race.start_signal.
+    nanotime_t seq_start = race.race_start_time - ticks_for_ms(5050);
+    race.start_signal = start_signal_state_t();
     race_store.publish(make_race_status(race));
     uint8_t control = 0;
-    // Timestamp of the last sensor activation per member (for the sensor-flash effect).
-    std::vector<nanotime_t> sensor_flash_time(race.member_count(), std::numeric_limits<nanotime_t>::max());
-    std::function<void(InputEvent const & event)> callback = [&race, &control, slot_to_player, &sensor_flash_time](InputEvent const & event){
+    std::function<void(InputEvent const & event)> callback = [&race, &control, slot_to_player](InputEvent const & event){
         if (event._dest >= DSENSOR0 && event._dest < DSENSOR0 + slot_to_player.size() && slot_to_player[event._dest - DSENSOR0] != std::numeric_limits<uint8_t>::max())
         {
-            sensor_flash_time[slot_to_player[event._dest - DSENSOR0]] = event._when;
             bool race_started = event._when > race.race_start_time;
             if (!race_started)
             {
@@ -1358,6 +1473,10 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
     uint8_t refresh_rate = 30;
     firework_t firework(800<<16, 480<<16, 1600 / refresh_rate);
     std::vector<bool> finished_last_frame(race.member_count(), false);
+    // Goal-gate timing (UI_CONCEPT.md section 6): when each lane closed and
+    // when the race ended; 0 / max means "not yet".
+    std::vector<nanotime_t> gate_close_start(race.member_count(), 0);
+    nanotime_t all_finished_at = std::numeric_limits<nanotime_t>::max();
     // al_draw_text(font, al_map_rgb( 255, 0, 0), 200, 100, ALLEGRO_ALIGN_LEFT,"CONGRATULATIONS" );
     firework_drawer_t draw_firework;
     std::fill(led_stripe.begin(), led_stripe.end(), opt._led_stripe_prestart);
@@ -1367,13 +1486,55 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
         al_flip_display();
         al_clear_to_color(BACKGROUND_COLOR);
         nanotime_t current_time = QueryPerformanceCounter();
-        bool race_started = current_time > race.race_start_time;
-        
         if (control){break;}
+        // Update the start-signal state each tick (spec section 4, all
+        // relative to seq_start): red lights build up left to right at
+        // 550/1450/2350/3250/4150 ms, all green at 5050 ms (= race start),
+        // then the element slides out of the window over 2000 ms starting
+        // 500 ms after green. The sounds play here, on state change, for
+        // every layout; the layouts are dumb renderers of race.start_signal.
+        if (current_time >= seq_start)
+        {
+            // QueryPerformanceCounter() ticks are 1/frequency seconds each
+            // (microseconds on this platform), so convert to milliseconds.
+            double seq_ms = (current_time - seq_start) * 1000.0 / static_cast<double>(frequency);
+            size_t red = 0;
+            for (size_t i = 0; i < 5; ++i)
+            {
+                if (seq_ms >= 550.0 + 900.0 * i)
+                {
+                    ++red;
+                }
+            }
+            bool green = seq_ms >= 5050.0;
+            double slide = 0.0;
+            if (seq_ms >= 5550.0)
+            {
+                slide = std::min(1.0, (seq_ms - 5550.0) / 2000.0);
+            }
+            if (red > race.start_signal.red_count)
+            {
+                play_event("countdown_beep");
+            }
+            if (green && !race.start_signal.all_green)
+            {
+                play_event("countdown_go");
+                std::fill(led_stripe.begin(), led_stripe.end(), opt._led_stripe_start);
+                led_stripe._dirty = true;
+            }
+            race.start_signal.red_count = red;
+            race.start_signal.all_green = green;
+            race.start_signal.slide = slide;
+        }
         draw_firework(firework);
         firework();
         if (race.all_finished())
         {
+            if (all_finished_at == std::numeric_limits<nanotime_t>::max())
+            {
+                // The race ended on this frame; the gates open 2900 ms later.
+                all_finished_at = current_time;
+            }
             if (create_new_rocket(firework._gen))
             {
                 firework.create_rocket();
@@ -1410,52 +1571,13 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
             led_stripe._dirty = true;
         }
        
-        int32_t ylightpos = 50 - std::max(0,static_cast<int32_t>((current_time - race.race_start_time - 2000000) / 20000));
-        // Full-width color bars in the background, one per car at the car's height.
-        // Drawn before the member loop so they stay behind all cars and text.
-        // Each bar is brightest under its car and fades out toward both screen edges.
+        // Frame effects that belong to the race itself: the LED-stripe blink for a
+        // car that just finished, and the firework explosion at the finish line.
         for (size_t i = 0; i < race.member_count(); ++i)
         {
-            ALLEGRO_BITMAP *bar_bitmap = car_bitmaps[race.members[i]._slot];
-            int bar_place = race.members[i].round_times.size() == 0 ? race.member_count() : race.get_current_place(race.members[i]);
-            float bw = al_get_bitmap_width(bar_bitmap), bh = al_get_bitmap_height(bar_bitmap);
-            float bsh = 0.25 * display_width * bh * 0.9 / bw;
-            float bar_thickness = bsh / 3;
-            float bar_center = bar_place * 40 + 5;
-            float peak_x = left_border + column_width * i + column_width / 2;
-            ALLEGRO_COLOR col = CAR_COLORS[race.members[i]._slot];
-            for (float x = 0; x < display_width; x += 4)
-            {
-                float xc = x + 2;
-                float alpha = std::min(xc / peak_x, (display_width - xc) / (display_width - peak_x));
-                alpha = std::max(0.0f, std::min(1.0f, alpha));
-                al_draw_filled_rectangle(x, bar_center - bar_thickness/2, x + 4, bar_center + bar_thickness/2,
-                                         al_map_rgba_f(col.r * alpha, col.g * alpha, col.b * alpha, col.a * alpha));
-            }
-        }
-        for (size_t i=0;i<race.member_count();i++)
-        {
-            race_data_item &race_member = race.members[i];
-            int round = race.get_round(race_member);
-            size_t column_pos = left_border+column_width*(i) + column_width / 2;
+            race_data_item const & race_member = race.members[i];
             bool finished = race.has_finished(race_member);
-            // Sensor-activation flash: a short-lived rectangle behind the numbers of the
-            // activated player's column. Fades in quickly, then fades out.
-            if (opt._sensor_flash)
-            {
-                nanotime_t since_flash = current_time - sensor_flash_time[i];
-                nanotime_t flash_total = 3 * frequency / 10;        // 300 ms
-                nanotime_t flash_fade_in = 6 * frequency / 100;     // 60 ms
-                if (since_flash >= 0 && since_flash < flash_total)
-                {
-                    float alpha = since_flash < flash_fade_in ? (float)since_flash / flash_fade_in
-                                                              : 1.0f - (float)(since_flash - flash_fade_in) / (flash_total - flash_fade_in);
-                    ALLEGRO_COLOR col = CAR_COLORS[race_member._slot];
-                    float flash_w = column_width;
-                    al_draw_filled_rectangle(column_pos - flash_w/2, table_top, column_pos + flash_w/2, table_top + row_height*5,
-                                             al_map_rgba_f(col.r * alpha, col.g * alpha, col.b * alpha, col.a * alpha));
-                }
-            }
+            size_t column_pos = left_border + column_width * i + column_width / 2;
             if (!race.all_finished() && finished)
             {
                 size_t blinks = (current_time - race_member.get_absolut_last_time())/1000000;
@@ -1467,108 +1589,26 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
             if (finished && !finished_last_frame[i])
             {
                 finished_last_frame[i] = true;
+                gate_close_start[i] = current_time;
                 firework._explosions.emplace_back(300, std::array<int32_t, 2>({0x10000*static_cast<int32_t>(column_pos + column_width / 2),  0x10000*(480 - (table_top + 30))}), std::array<int32_t, 2>({0,0}), 10000, firework._timestep, firework._gen);
             }
-            if (opt._car_sprites)
-            {
-                ALLEGRO_BITMAP *bitmap = car_bitmaps[race_member._slot];
-                int current_place = race_member.round_times.size() == 0 ? race.member_count() : race.get_current_place(race_member);
-                float w = al_get_bitmap_width(bitmap), h =al_get_bitmap_height(bitmap); 
-                float sh = 0.25 * display_width * h * 0.9 / w;
-                float car_top = current_place * 40 - sh/2+5;
-                al_draw_scaled_bitmap(bitmap, 0, 0, w,h, column_pos - display_width * 0.25 * 0.45, car_top, display_width * 0.25 * 0.9, sh, 0);
-            }
-            al_draw_text(font, FOREGROUND_COLOR, column_pos, table_top + row_height * 0,  ALLEGRO_ALIGN_LEFT, race_member.belongs_to_player->first_name.c_str());
-            if (opt._round_rects)
-            {
-                // Replace the round number with a row of rectangles in the player's color:
-                // filled = finished rounds, striped = active round, empty = remaining rounds.
-                int filled_rounds = finished ? runden : std::max(0, round - 1);
-                bool show_active = !finished && round >= 1;
-                if (runden > 0)
-                {
-                    float rects_total_w = column_width * 0.8f;
-                    float gap = 4.0f;
-                    float rect_w = (rects_total_w - gap * (runden - 1)) / runden;
-                    float rect_h = 36.0f;
-                    float rects_left = column_pos - rects_total_w / 2;
-                    float rects_top = table_top + row_height * 1 + (row_height - rect_h) / 2;
-                    ALLEGRO_COLOR col = CAR_COLORS[race_member._slot];
-                    for (int k = 0; k < runden; ++k)
-                    {
-                        float left = rects_left + k * (rect_w + gap);
-                        if (k < filled_rounds)
-                        {
-                            al_draw_filled_rectangle(left, rects_top, left + rect_w, rects_top + rect_h,
-                                                     al_map_rgba_f(col.r, col.g, col.b, col.a));
-                            al_draw_rectangle(left, rects_top, left + rect_w, rects_top + rect_h,
-                                              al_map_rgba_f(col.r, col.g, col.b, col.a), 2.0f);
-                        }
-                        else if (show_active && k == filled_rounds)
-                        {
-                            // Vertical stripes inside an outlined box mark the active round.
-                            al_draw_rectangle(left, rects_top, left + rect_w, rects_top + rect_h,
-                                              al_map_rgba_f(col.r, col.g, col.b, col.a), 2.0f);
-                            const float inset = 2.0f;
-                            for (float x = left + inset; x < left + rect_w - inset - 0.01f; x += 6.0f)
-                            {
-                                float x_end = std::min(x + 3.0f, left + rect_w - inset);
-                                al_draw_filled_rectangle(x, rects_top + inset, x_end, rects_top + rect_h - inset,
-                                                         al_map_rgba_f(col.r, col.g, col.b, col.a));
-                            }
-                        }
-                        else
-                        {
-                            al_draw_rectangle(left, rects_top, left + rect_w, rects_top + rect_h,
-                                              al_map_rgba_f(col.r, col.g, col.b, col.a), 2.0f);
-                        }
-                    }
-                }
-            }
-            else
-            {
-                al_draw_textf(font, FOREGROUND_COLOR, column_pos, table_top + row_height * 1, ALLEGRO_ALIGN_RIGHT, "%d",round);
-                al_draw_textf(font_small, FOREGROUND_COLOR, column_pos, table_top + row_height * 1+20, ALLEGRO_ALIGN_LEFT, "/%d",runden);
-            }
-
-            draw_time(font, finished || race_member.get_best_time_index() + 1== race_member.round_times.size() ? SELECTION_COLOR : FOREGROUND_COLOR, column_pos, table_top + row_height * 2, ALLEGRO_ALIGN_CENTER, time_format, finished ? race_member.get_best_time() : race_member.get_relative_last_time());
-            draw_time(font, FOREGROUND_COLOR, column_pos, table_top + row_height * 3, ALLEGRO_ALIGN_CENTER, time_format, race_member.get_absolut_last_time() == std::numeric_limits<nanotime_t>::max() ? std::numeric_limits<nanotime_t>::max() : (race_member.get_absolut_last_time() - race.race_start_time));
-            
-            draw_ptime(font_small, FOREGROUND_COLOR, column_pos + 10, table_top + row_height * 4, ALLEGRO_ALIGN_CENTER, time_format, race.timediff_to_first(race_member));
-            //draw_time(FOREGROUND_COLOR, column_pos, table_top + row_height * 5, time_format, race_member.get_best_time());
-            if (opt._place_badges && finished)
-            {
-                int place = race.get_place(race_member);
-                if (place != -1){
-                    al_draw_filled_circle(column_pos, table_top + row_height * 0+30, 30, al_map_rgb(200,200,200));
-                    al_draw_textf(font_big, COLOR_RED, column_pos, table_top + row_height * 0, ALLEGRO_ALIGN_CENTRE, "%d",place);
-                }
-            }
         }
-        int32_t color_fade = static_cast<int32_t>((current_time - race.race_start_time - 2000000) / 20000); 
+        if (themed)
+        {
+            themed_layout.draw(race, current_time);
+            // The goal gates close over the finished lanes (UI_CONCEPT.md
+            // section 6); they are drawn last so they cover the lane column.
+            gates.draw(race, current_time, gate_close_start, all_finished_at);
+        }
+        else
+        {
+            classic_layout.draw(race, current_time);
+        }
+        int32_t color_fade = static_cast<int32_t>((current_time - race.race_start_time - 2000000) / 20000);
         if (color_fade >= 0 && color_fade < 256)
         {
             std::fill(led_stripe.begin(), led_stripe.end(), mix_col(opt._led_stripe_start,  opt._led_stripe_white, color_fade));
             led_stripe._dirty = true;
-        }
-        if (ylightpos >= -50)
-        {
-            al_draw_filled_rectangle (display_width/2-250,0,display_width/2+250,ylightpos + 50, FOREGROUND_COLOR);
-            size_t tmp = 7 + divf(current_time - race.race_start_time,frequency);
-            if (visible_lights != tmp)
-            {
-                if (tmp == 7)
-                {
-                    std::fill(led_stripe.begin(), led_stripe.end(), opt._led_stripe_start);
-                    led_stripe._dirty = true;
-                }
-                if (tmp < 6)        {play_event("countdown_beep");}
-                else if (tmp == 7)  {play_event("countdown_go");}
-            }
-            visible_lights = tmp;
-            for (size_t i=0;i<5;i++){
-                al_draw_filled_circle(100*i+display_width/2-200, ylightpos, 40, race_started ? COLOR_GREEN : visible_lights > i ? COLOR_RED : FOREGROUND_COLOR);//TODO images?
-            }
         }
         led_stripe.render();
         if (opt._debug_overlay)
