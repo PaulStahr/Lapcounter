@@ -18,12 +18,15 @@ seconds. At position 1 the gap remains completely empty.
 The shared lenses are defined in `general.md` §4. The five transitions happen
 directly; the sequence is identical for both themes.
 
+The red gap is **1 000 ms**; the switch to green happens **twice as long**
+after the last red light.
+
 | Time from start | Visible image |
 |---|---|
 | 0 ms | All five lenses dark |
-| 550 / 1 450 / 2 350 / 3 250 / 4 150 ms | One further red lens from left to right. Earlier ones remain red. |
-| 5 050 ms | All five green at once, visible start signal |
-| 5 900 ms | Light completely gone, race display visible |
+| 550 / 1 550 / 2 550 / 3 550 / 4 550 ms | One further red lens from left to right, every 1 000 ms. Earlier ones remain red. |
+| 6 550 ms | All five green at once, visible start signal; 2 000 ms after the last red. |
+| 9 050 ms | Light completely gone, race display visible |
 
 ## Area pulse
 

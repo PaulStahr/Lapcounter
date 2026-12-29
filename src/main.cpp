@@ -1431,10 +1431,10 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
     gates_t gates(themed ? (opt._layout == 2 ? "shoji" : "pit-wall-led") : std::string());
     race.race_start_time = QueryPerformanceCounter() + frequency * 7;
     // Start signal ("Startampel", UI_CONCEPT.md section 4): the sequence
-    // starts 5.05 s before the official start so the all-green moment lands
+    // starts 6.55 s before the official start so the all-green moment lands
     // exactly on race_start_time. This loop owns the timing and the sounds
     // for every layout; the layouts are dumb renderers of race.start_signal.
-    nanotime_t seq_start = race.race_start_time - ticks_for_ms(5050);
+    nanotime_t seq_start = race.race_start_time - ticks_for_ms(6550);
     race.start_signal = start_signal_state_t();
     race_store.publish(make_race_status(race));
     uint8_t control = 0;
@@ -1488,11 +1488,13 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
         nanotime_t current_time = QueryPerformanceCounter();
         if (control){break;}
         // Update the start-signal state each tick (spec section 4, all
-        // relative to seq_start): red lights build up left to right at
-        // 550/1450/2350/3250/4150 ms, all green at 5050 ms (= race start),
-        // then the element slides out of the window over 2000 ms starting
-        // 500 ms after green. The sounds play here, on state change, for
-        // every layout; the layouts are dumb renderers of race.start_signal.
+        // relative to seq_start): red lights build up left to right every
+        // 1000 ms starting at 550 ms (550/1550/2550/3550/4550 ms), then
+        // all green 2000 ms after the last red (= race start) — the gap to
+        // green is twice the red gap. After that the element slides out of
+        // the window over 2000 ms starting 500 ms after green. The sounds
+        // play here, on state change, for every layout; the layouts are
+        // dumb renderers of race.start_signal.
         if (current_time >= seq_start)
         {
             // QueryPerformanceCounter() ticks are 1/frequency seconds each
@@ -1501,16 +1503,16 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
             size_t red = 0;
             for (size_t i = 0; i < 5; ++i)
             {
-                if (seq_ms >= 550.0 + 900.0 * i)
+                if (seq_ms >= 550.0 + 1000.0 * i)
                 {
                     ++red;
                 }
             }
-            bool green = seq_ms >= 5050.0;
+            bool green = seq_ms >= 6550.0;
             double slide = 0.0;
-            if (seq_ms >= 5550.0)
+            if (seq_ms >= 7050.0)
             {
-                slide = std::min(1.0, (seq_ms - 5550.0) / 2000.0);
+                slide = std::min(1.0, (seq_ms - 7050.0) / 2000.0);
             }
             if (red > race.start_signal.red_count)
             {
