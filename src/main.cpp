@@ -85,7 +85,7 @@ ALLEGRO_BITMAP* splash_bitmap;
 ALLEGRO_BITMAP* qr_bitmap = nullptr; // QR code pointing at the web UI, drawn in the menu corner
 std::string own_ip;                  // this device's IPv4 address, shown next to the QR code
 // App version shown next to the QR code in the menu; bump on release.
-static const std::string APP_VERSION = "1.0";
+static const std::string APP_VERSION = "2.0 alpha";
 // Race sound events, configured via sounds/sounds.conf (sound file + volume per event).
 struct sound_entry {
     std::string file;

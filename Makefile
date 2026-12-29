@@ -50,10 +50,21 @@ $(SVG_LINK): | $(BUILD)
 SVG_FILES := $(shell cd "$(SVG_SRC)" 2>/dev/null && find . -name '*.svg' | sort)
 SVG_PNGS := $(patsubst ./%.svg,$(BUILD)/themes/%.png,$(SVG_FILES))
 
+# Inkscape 1.0 changed the export CLI: 0.9x releases (e.g. the stock package
+# on Raspberry Pi OS) take --export-png=<file>, 1.x takes
+# --export-type=png --export-filename=<file>. Pick the syntax matching the
+# installed version so the same Makefile works on both.
+INKSCAPE_VER := $(shell inkscape --version 2>/dev/null | awk '{print $$2}')
+ifeq ($(filter 1%,$(INKSCAPE_VER)),)
+INKSCAPE_EXPORT := --export-png
+else
+INKSCAPE_EXPORT := --export-type=png --export-filename
+endif
+
 define svg_png_rule
 $(BUILD)/themes/$$(patsubst ./%.svg,%.png,$(1)): $(SVG_LINK) $(SVG_LINK)/$(1:./%=%)
 	@mkdir -p $$(dir $$@)
-	@inkscape --export-type=png --export-dpi=96 --export-filename="$$@" "$(SVG_LINK)/$(1:./%=%)" >/dev/null
+	@inkscape $(INKSCAPE_EXPORT) "$$@" --export-dpi=96 "$(SVG_LINK)/$(1:./%=%)" >/dev/null
 sprites: $(BUILD)/themes/$$(patsubst ./%.svg,%.png,$(1))
 endef
 $(foreach f,$(SVG_FILES),$(eval $(call svg_png_rule,$(f))))
