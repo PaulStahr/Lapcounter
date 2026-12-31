@@ -36,21 +36,14 @@ BOOST_SYSTEM := $(shell ldconfig -p 2>/dev/null | grep -q libboost_system && ech
 CFILES:=serialize.cpp server.cpp loghtml.cpp options.cpp query_performance_counter.cpp performance_counter.cpp data.cpp tournee_plan.cpp tournee_plan_creator.cpp tournee_plan_approximation_creator.cpp tournee_plan_brute_force_creator.cpp firework.cpp input.cpp themes.cpp
 OFILES:=$(foreach f,$(CFILES),$(BUILD)/$(subst .cpp,.o,$f))
 
-# Theme artwork: SVG sources live in "AI Export/" and are rendered to PNG under
-# are rendered to PNG under $(BUILD)/themes/ at build time so the Allegro
-# app can load them without committing generated images. The source directory
-# name contains a space, which GNU make cannot express in a target or
-# prerequisite, so a space-free symlink into $(BUILD) is used to reference the
-# sources. One PNG target per SVG is generated below, so make tracks each
-# file individually and only re-renders what actually changed.
-SVG_SRC := AI Export
-SVG_LINK := $(BUILD)/svg-src
+# Theme artwork: SVG sources live in ai-export/ and are rendered to PNG under
+# $(BUILD)/themes/ at build time so the Allegro app can load them without
+# committing generated images. One PNG target per SVG is generated below, so
+# make tracks each file individually and only re-renders what actually changed.
+SVG_SRC := ai-export
 
-$(SVG_LINK): | $(BUILD)
-	@rm -rf $@ && ln -s "../$(SVG_SRC)" $@
-
-# Space-free list of the SVG sources, relative to the symlink; empty when the
-# artwork directory is absent (e.g. fresh clone without it).
+# SVG sources, relative to SVG_SRC; empty when the artwork directory is absent
+# (e.g. fresh clone without it).
 SVG_FILES := $(shell cd "$(SVG_SRC)" 2>/dev/null && find . -name '*.svg' | sort)
 SVG_PNGS := $(patsubst ./%.svg,$(BUILD)/themes/%.png,$(SVG_FILES))
 
@@ -66,23 +59,16 @@ INKSCAPE_EXPORT := --export-type=png --export-filename
 endif
 
 define svg_png_rule
-$(BUILD)/themes/$$(patsubst ./%.svg,%.png,$(1)): $(SVG_LINK) $(SVG_LINK)/$(1:./%=%)
+$(BUILD)/themes/$$(patsubst ./%.svg,%.png,$(1)): $(SVG_SRC)/$(1:./%=%)
 	@mkdir -p $$(dir $$@)
-	@inkscape $(INKSCAPE_EXPORT) "$$@" --export-dpi=96 "$(SVG_LINK)/$(1:./%=%)" >/dev/null
+	@inkscape $(INKSCAPE_EXPORT) "$$@" --export-dpi=96 "$(SVG_SRC)/$(1:./%=%)" >/dev/null
 sprites: $(BUILD)/themes/$$(patsubst ./%.svg,%.png,$(1))
 endef
 $(foreach f,$(SVG_FILES),$(eval $(call svg_png_rule,$(f))))
 
-# Fonts used by the themes are copied verbatim into the build tree. Listed via
-# shell (not wildcard) because the source directory name contains a space.
-SVG_FONT_SRCS := $(shell cd "$(SVG_SRC)" 2>/dev/null && find . \( -name '*.ttf' -o -name '*.otf' \) | sort)
-THEME_ASSETS := $(SVG_PNGS) $(if $(SVG_FONT_SRCS),$(BUILD)/themes/fonts)
-
-ifneq ($(SVG_FONT_SRCS),)
-$(BUILD)/themes/fonts: $(SVG_LINK) $(addprefix $(SVG_LINK)/,$(SVG_FONT_SRCS)) | $(BUILD)
-	@mkdir -p $@
-	@cp $(addprefix $(SVG_LINK)/,$(SVG_FONT_SRCS)) $@/
-endif
+# The theme fonts live in the top-level fonts/ directory and are loaded from
+# there at run time, so there is nothing to copy into the build tree.
+THEME_ASSETS := $(SVG_PNGS)
 
 define built_object
 $(BUILD)/$(subst .cpp,.o,$f): $(SRC)/$f $(SRC)/$(subst .cpp,.h,$f) | $(BUILD)
@@ -141,4 +127,3 @@ clean:
 	rm -f program
 	rm -f programpi
 	rm -rf $(BUILD)/themes
-	rm -f $(SVG_LINK)

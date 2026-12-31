@@ -22,7 +22,7 @@ Notes for people continuing the work, not a user manual.
 
 - `make program` builds the desktop binary, `make programpi` the Raspberry Pi one. The Makefile switches on `uname -m`: armv7l adds `-DLEDSTRIPE` and links wiringPi plus the WS2811 LED stripe.
 - C++14 with Allegro 5 (primitives/ttf/font/audio/addons), boost_thread, OpenMP.
-- Theme artwork: SVG sources in `AI Export/` are rendered to PNG under `build/themes/` with inkscape (a make target per SVG), and the fonts in `AI Export/fonts/` are copied over. The visual spec for the layouts lives in `AI Export/layout/`.
+- Theme artwork: SVG sources in `ai-export/` are rendered to PNG under `build/themes/` with inkscape (a make target per SVG). The theme fonts live in `fonts/` and are loaded directly. The visual spec for the layouts lives in `ai-export/layout/`.
 - Third-party code (cpp-httplib, Nayuki qrcodegen) is vendored in `third_party/` on purpose: the build must work offline at race venues. Update by re-vendoring and committing.
 
 ### One event stream for all input

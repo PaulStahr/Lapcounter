@@ -74,7 +74,7 @@ ALLEGRO_FONT *font_tiny;  // extra-small labels next to the QR code in the menu
 ALLEGRO_FONT *font;
 ALLEGRO_FONT *font_big;
 ALLEGRO_FONT *font_control;
-// Digi-Tech 7 (AI Export/fonts/digit-tech.7.otf): the LED number font for the
+// Digi-Tech 7 (fonts/digit-tech.7.otf): the LED number font for the
 // race screen. Loaded at the same sizes as font / font_small / font_big so the
 // race_font option can swap the number rows over at draw time.
 ALLEGRO_FONT *font_digitech;
@@ -737,11 +737,9 @@ ALLEGRO_DISPLAY * init(InputHandler & handler){
     font = al_load_ttf_font("fonts/courbd.ttf",50,0 );
     font_big = al_load_ttf_font("fonts/courbd.ttf",70,0 );
     font_control = al_load_ttf_font("fonts/courbd.ttf",50,0 );
-    // The Makefile copies the theme fonts (including Digi-Tech) from "AI Export"
-    // into build/themes/fonts/, the same place gates_t loads Capture-It from.
-    font_digitech       = al_load_ttf_font("build/themes/fonts/digit-tech.7.otf",50,0 );
-    font_digitech_small = al_load_ttf_font("build/themes/fonts/digit-tech.7.otf",30,0 );
-    font_digitech_big   = al_load_ttf_font("build/themes/fonts/digit-tech.7.otf",70,0 );
+    font_digitech       = al_load_ttf_font("fonts/digit-tech.7.otf",50,0 );
+    font_digitech_small = al_load_ttf_font("fonts/digit-tech.7.otf",30,0 );
+    font_digitech_big   = al_load_ttf_font("fonts/digit-tech.7.otf",70,0 );
     if (!font_digitech || !font_digitech_small || !font_digitech_big)
     {
         // Missing or unreadable Digi-Tech file: fall back to the classic Courier

@@ -402,14 +402,14 @@ gates_t::gates_t(const std::string & theme)
     {
         bolt = al_load_bitmap("build/themes/lane/gate-bolt.png");
     }
-    place_font = al_load_font("build/themes/fonts/Capture-It.ttf", 214, 0);
+    place_font = al_load_font("fonts/Capture-It.ttf", 214, 0);
     // TODO (cosmetic, deliberately not changed yet): at size 66 plus the +3 px
     // tracking the gap line ("+00.32") measures ~190 px, i.e. exactly the gate
     // width, so it touches the column edges; general.md section 6 wants at
     // most 160 px (the concept compresses it horizontally). If it looks wrong,
     // the cheap fixes are a smaller gap font, less tracking, or a per-gate
     // horizontal clip.
-    gap_font   = al_load_font("build/themes/fonts/Capture-It.ttf", 66, 0);
+    gap_font   = al_load_font("fonts/Capture-It.ttf", 66, 0);
     if (!gate || !joints || !band || !glass || (theme == "pit-wall-led" && !bolt))
     {
         std::cerr << "Error loading the gate images (theme '" << theme << "')." << std::endl;
@@ -598,7 +598,7 @@ header_clock_t::header_clock_t(const std::string & theme)
     : col(theme == "shoji" ? al_map_rgb(255, 229, 172)   // #FFE5AC, shoji.md
                            : al_map_rgb(255, 189, 64))    // #FFBD40, pit-wall amber
 {
-    font = al_load_font("build/themes/fonts/digit-tech.7.otf", 59, 0);
+    font = al_load_font("fonts/digit-tech.7.otf", 59, 0);
     if (!font)
     {
         std::cerr << "Error loading the Digi-Tech font for the header clock." << std::endl;
@@ -687,9 +687,9 @@ lane_stack_t::lane_stack_t(const std::string & theme)
     housing = al_load_bitmap(("build/themes/" + theme + "/lap-housing.png").c_str());
     bevel   = al_load_bitmap(("build/themes/lane/" + mat + "-lap-bevel.png").c_str());
     glare   = al_load_bitmap("build/themes/lane/lap-glare.png");
-    place_font = al_load_font("build/themes/fonts/digit-tech.7.otf", 96, 0);
-    lap_font   = al_load_font("build/themes/fonts/digit-tech.7.otf", 60, 0);
-    gap_font   = al_load_font("build/themes/fonts/digit-tech.7.otf", 64, 0);
+    place_font = al_load_font("fonts/digit-tech.7.otf", 96, 0);
+    lap_font   = al_load_font("fonts/digit-tech.7.otf", 60, 0);
+    gap_font   = al_load_font("fonts/digit-tech.7.otf", 64, 0);
     if (!place_font || !lap_font || !gap_font || !housing || !band[0] || !lap[0] || !hatch[0])
     {
         std::cerr << "Error loading the lane stack images or fonts (theme '" << theme << "')." << std::endl;
@@ -965,12 +965,12 @@ result_view_t::result_view_t(const std::string & theme)
             al_destroy_bitmap(raw);
         }
     }
-    title_font = al_load_font("build/themes/fonts/BarlowCondensed-Bold.ttf", 38, 0);
-    label_font = al_load_font("build/themes/fonts/BarlowCondensed-Medium.ttf", 26, 0);
-    place_font = al_load_font("build/themes/fonts/digit-tech.7.otf", 55, 0);
-    total_font = al_load_font("build/themes/fonts/digit-tech.7.otf", 52, 0);
-    best_font  = al_load_font("build/themes/fonts/digit-tech.7.otf", 54, 0);
-    gap_font   = al_load_font("build/themes/fonts/digit-tech.7.otf", 56, 0);
+    title_font = al_load_font("fonts/BarlowCondensed-Bold.ttf", 38, 0);
+    label_font = al_load_font("fonts/BarlowCondensed-Medium.ttf", 26, 0);
+    place_font = al_load_font("fonts/digit-tech.7.otf", 55, 0);
+    total_font = al_load_font("fonts/digit-tech.7.otf", 52, 0);
+    best_font  = al_load_font("fonts/digit-tech.7.otf", 54, 0);
+    gap_font   = al_load_font("fonts/digit-tech.7.otf", 56, 0);
     if (!title_font || !label_font || !place_font || !total_font || !best_font || !gap_font || !band[0])
     {
         std::cerr << "Error loading the result view images or fonts (theme '" << theme << "')." << std::endl;
