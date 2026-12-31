@@ -689,11 +689,12 @@ static void load_sound_samples()
     }
 }
 
-void play_event(const std::string & event)
+void play_event(const std::string & event, float volume_scale)
 {
     std::map<std::string, sound_entry>::const_iterator it = sound_events.find(event);
     if (it == sound_events.end() || !it->second.sample) return;
-    al_play_sample(it->second.sample, it->second.volume, 0.0, 1.0, ALLEGRO_PLAYMODE_ONCE, nullptr);
+    float volume = it->second.volume * std::min(1.0f, std::max(0.0f, volume_scale));
+    al_play_sample(it->second.sample, volume, 0.0, 1.0, ALLEGRO_PLAYMODE_ONCE, nullptr);
 }
 
 ALLEGRO_DISPLAY * init(InputHandler & handler){
@@ -1248,7 +1249,11 @@ int fast_race(InputHandler & input, led_stripe_t & led_stripe){
         {
             switch (selected){
                 case 0: activated_player[player] = !activated_player[player];break;
-                case 2: while (racing_loop(rounds, activated_player, led_stripe, input) == 1);break;
+                case 2:
+                    while (racing_loop(rounds, activated_player, led_stripe, input) == 1);
+                    // Drop the inputs queued during the race (see input.h).
+                    input.discard_pending_events();
+                    break;
                 default: break;
             }
         }
@@ -1420,20 +1425,23 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
     debug_overlay_t debug_overlay;
     
     // Every layout has a start signal; they only differ in appearance. The
-    // classic layout draws the plain countdown band, the themed layouts
-    // (Pit Wall LED, Shoji) the themed frame with glass lenses. Both are
-    // dumb renderers of race.start_signal, updated above.
+    // classic layout draws the plain countdown band inside classic_layout_t,
+    // the themed layouts (Pit Wall LED, Shoji) the themed frame with glass
+    // lenses. Both are dumb renderers of race.start_signal, updated above.
     bool themed = opt._layout != 0;
     classic_layout_t classic_layout;
     themed_layout_t themed_layout(opt._layout == 2 ? "shoji" : "pit-wall-led");
-    // Goal gates (UI_CONCEPT.md section 6) exist only for the themed layouts;
+    // Goal gates (general.md section 6) exist only for the themed layouts;
     // an empty theme string disables them for the classic layout.
     gates_t gates(themed ? (opt._layout == 2 ? "shoji" : "pit-wall-led") : std::string());
+    // The themed start signal is its own element, not part of the themed
+    // layout: the racing loop draws it in front of the goal gates (general.md
+    // section 1); an empty theme string disables it for the classic layout.
+    start_signal_t start_signal(themed ? (opt._layout == 2 ? "shoji" : "pit-wall-led") : std::string());
     race.race_start_time = QueryPerformanceCounter() + frequency * 7;
-    // Start signal ("Startampel", UI_CONCEPT.md section 4): the sequence
-    // starts 6.55 s before the official start so the all-green moment lands
-    // exactly on race_start_time. This loop owns the timing and the sounds
-    // for every layout; the layouts are dumb renderers of race.start_signal.
+    // Start signal ("Startampel", general.md section 4): the sequence starts
+    // 6.55 s before the official start so the all-green moment lands exactly
+    // on race_start_time; this loop owns the timing and the sounds.
     nanotime_t seq_start = race.race_start_time - ticks_for_ms(6550);
     race.start_signal = start_signal_state_t();
     race_store.publish(make_race_status(race));
@@ -1473,7 +1481,7 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
     uint8_t refresh_rate = 30;
     firework_t firework(800<<16, 480<<16, 1600 / refresh_rate);
     std::vector<bool> finished_last_frame(race.member_count(), false);
-    // Goal-gate timing (UI_CONCEPT.md section 6): when each lane closed and
+    // Goal-gate timing (general.md section 6): when each lane closed and
     // when the race ended; 0 / max means "not yet".
     std::vector<nanotime_t> gate_close_start(race.member_count(), 0);
     nanotime_t all_finished_at = std::numeric_limits<nanotime_t>::max();
@@ -1528,7 +1536,6 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
             race.start_signal.all_green = green;
             race.start_signal.slide = slide;
         }
-        draw_firework(firework);
         firework();
         if (race.all_finished())
         {
@@ -1540,7 +1547,15 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
             if (create_new_rocket(firework._gen))
             {
                 firework.create_rocket();
-                play_event(current_time % 2 ? "firework_0" : "firework_1");
+                // The rocket show runs forever, but its launch sound only plays
+                // for the first 3 s after the race ended: full volume for the
+                // first 2 s, then a linear fade-out over the last second.
+                double sound_ms = (current_time - all_finished_at) * 1000.0 / static_cast<double>(frequency);
+                if (sound_ms < 3000.0)
+                {
+                    float scale = sound_ms < 2000.0 ? 1.0f : static_cast<float>((3000.0 - sound_ms) / 1000.0);
+                    play_event(current_time % 2 ? "firework_0" : "firework_1", scale);
+                }
             }
             
             for (explosion_t & explosion : firework._explosions)
@@ -1598,12 +1613,20 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
         if (themed)
         {
             themed_layout.draw(race, current_time);
-            // The goal gates close over the finished lanes (UI_CONCEPT.md
-            // section 6); they are drawn last so they cover the lane column.
+            // The goal gates close over the finished lanes (general.md
+            // section 6); drawn after the lane column so they cover it.
             gates.draw(race, current_time, gate_close_start, all_finished_at);
+            // The start lights lie in front of the gates (general.md section
+            // 1); they slide up out of the window at the race start.
+            start_signal.draw(race, current_time);
+            // Fireworks are drawn in front of the themed background, not behind
+            // it, so they stay visible over the board.
+            draw_firework(firework);
         }
         else
         {
+            // Classic layout keeps its original order: fireworks behind the table.
+            draw_firework(firework);
             classic_layout.draw(race, current_time);
         }
         int32_t color_fade = static_cast<int32_t>((current_time - race.race_start_time - 2000000) / 20000);

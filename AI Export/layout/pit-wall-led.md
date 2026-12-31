@@ -26,9 +26,11 @@ lane-specific graphics in `lane/` use the **steel** variants:
 | Image part | Pit Wall LED file |
 |---|---|
 | Sheen above the colour bar | `lane/steel-band-sheen.svg` |
+| Bevel around each field | `lane/steel-lap-bevel.svg` |
 | Full surface per lap field | `lane/steel-lap.svg` |
 | Current lap (hatch) | `lane/steel-lap-hatch.svg` |
 | Glass over each field | `lane/steel-lap-glass.svg` |
+| Reflection inside each field | `lane/lap-glare.svg` |
 
 ## Colours and fields
 

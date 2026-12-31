@@ -43,6 +43,12 @@ InputEvent InputHandler::wait_for_event()
     return last_event;
 }
 
+void InputHandler::discard_pending_events()
+{
+    std::unique_lock<std::mutex> lck(mtx);
+    event_pending = false;
+}
+
 void InputHandler::call(InputEvent const & event)
 {
     std::unique_lock<std::mutex> lck(mtx);

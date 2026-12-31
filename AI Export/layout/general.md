@@ -32,10 +32,10 @@ height of the visible contour.
 - The three regions of the lane end at the dividing lines at Y 256 and 368 and
   at the bottom image edge. The dividing lines and the 5 × 5 dot grid are
   already contained in the background.
-- From back to front: base surface, colour bars and lap fields, digits with
-  light glow, area pulse, and gates. The start light visually replaces the
-  entire field under the header. The result screen already lies behind the
-  gates when opening.
+- From back to front: base surface, colour bars and lap fields, digits,
+  area pulse, gates, and the start light. The start light visually
+  replaces the entire field under the header and lies in front of the gates.
+  The result screen already lies behind the gates when opening.
 
 ## 2 · Fixed image parts (shared file list)
 
@@ -50,7 +50,7 @@ punctuation.
 | Header in result | `header-result.svg` | still `header.svg` | 0, 0 · 800 × 80 |
 | Start, including frames and lenses | `start-frame.svg` | `start-frame.svg` | 0, 80 · 800 × 400 |
 | Four lanes from race on, also in result | `board.svg` | `board.svg` | 0, 80 · 800 × 400 |
-| Housing for three laps | `lap-housing.svg` | `lap-housing.svg` | local 17, 130 · 166 × 35 |
+| Lap window housing (frame only) | `lap-housing.svg` | `lap-housing.svg` | local 17, 130 · 166 × 35 |
 | Gate under the label | `gate.svg` | `gate.svg` | Gate 0, 0 · 190 × 400 |
 | Joints and shading over the label | `gate-joints.svg` | `gate-joints.svg` | Gate 0, 0 · 190 × 400 |
 
@@ -62,7 +62,7 @@ gate and lens construction) is described in `pit-wall-led.md` and `shoji.md`.
 | Original font in `fonts/` | Use |
 |---|---|
 | `digit-tech.7.otf` · Digit Tech 7 | All LED digits and the single placeholder dash |
-| `BarlowCondensed-Medium.ttf` · 500 | Result labels, 26 px, tracking +0.5 px |
+| `BarlowCondensed-Medium.ttf` · 500 | Result labels, 26 px |
 | `BarlowCondensed-Bold.ttf` · 700 | ERGEBNIS (RESULT), 38 px, tracking +2 px |
 | `Capture-It.ttf` · Capture it | Sprayed digits and gap on the gates |
 
@@ -80,22 +80,18 @@ width. The baseline is unchanged. No extra letter spacing.
 | Character | Cell width | Visible character · width × height | Top edge above baseline |
 |---|---:|---|---:|
 | 0–9 or single dash | 0.625 | Original glyph | per font |
-| Dot · `lane/led-point.svg` | 0.20 | 0.15 × 0.15 | 0.15 |
-| Colon · `lane/led-colon.svg` | 0.22 | 0.136 × 0.496 | 0.68 |
-| Plus · `lane/led-plus.svg` | 0.46 | 0.38 × 0.38 | 0.615 |
+| Dot · `.` | 0.20 | 0.15 × 0.15 | 0.15 |
+| Colon · `:` | 0.22 | 0.136 × 0.496 | 0.68 |
+| Plus · `+` | 0.46 | 0.38 × 0.38 | 0.615 |
 
-The three character masks are each centred in the cell. The dimensions of their
-SVG viewboxes correspond to thousandths of the font size. The visible sizes
-result from the table. Their colour matches the digits. Both colon elements are
-square. The dot after the placement sits, like the decimal point, flush on the
-baseline.
+The punctuation comes from the Digi-Tech font itself: its `.` `:` `+` glyphs are
+hard-edged squares matching the table's visible sizes — the dot a solid square
+flush on the baseline, the colon two square bars, the plus a centred cross. The
+font's glyph outlines provide the ink; the cell widths above give the pen
+rhythm — every character advances by its cell width and the punctuation is
+centred in its cell. Their colour matches the digits.
 
-**Light image.** Behind each occupied digit a coincident 8 glimmers in the same
-colour with 9.5 % opacity and 1.4 px blur. The dash and punctuation have no 8.
-The glowing character stays sharp. Around it and the first glow lie two
-same-coloured, centred light glows with no offset, first 3 px soft at 55 %,
-then 9 px at 45 %. Labels, titles and symbols do not have this LED glow. White
-is `#F4F6FA`, amber `#FFBD40`.
+White is `#F4F6FA`, amber `#FFBD40`.
 
 > **Time format** (how the clock, total and lap times and gaps are written) is
 > a timing concern and now lives in `timing.md`.
@@ -147,17 +143,32 @@ remain separate.
 |---|---|---|---|
 | Lane colour, also in result | `band.svg` | `band.svg` | 5, 0 · 190 × 12 |
 | Sheen above it | `steel-band-sheen.svg` | `wood-band-sheen.svg` | 5, 0 · 190 × 12 |
+| Bevel around each lap field | `steel-lap-bevel.svg` | `wood-lap-bevel.svg` | 3 px outside each field · 120 × 25, cut 1:1 from both ends |
 | Full surface per lap field | `steel-lap.svg` | `wood-lap.svg` | X 26, 78 or 130 · Y 138 · 44 × 19 |
 | Current lap | `steel-lap-hatch.svg` | `wood-lap-hatch.svg` | 26, 138 · 148 × 19 |
 | Glass over each field | `steel-lap-glass.svg` | `wood-lap-glass.svg` | as full surface |
+| Reflection inside each field | `lap-glare.svg` | `lap-glare.svg` | 4 px inset from the window · 120 × 6, cut 1:1 from both ends |
 
-The housing is at screen-Y 210, the three windows at Y 218. From left to right,
-each window stands for one of the three laps. Completed is full in lane colour;
-current is diagonal in lane colour on the dark background of the housing;
-pending is full in the theme's pending colour (see the theme file). The hatch
-contains all three windows so that the stripe position is correct. Only the
-44 × 19 crop of the current window is visible, from X 0, 52 or 104 in the mask.
-The glass overlay always lies on top. There is no additional lap number.
+The housing is at screen-Y 210, the windows at Y 218. The housing is a clean
+frame — it carries no holes of its own. From left to right, each window stands
+for one of the race's laps: the window count follows the lap count and the
+windows are fitted into the fixed 148 px housing interior — with three laps
+the windows sit exactly where the frame's original three holes were (44 × 19,
+8 px gaps); fewer laps centre the wider group, more laps shrink the windows.
+Around every window stands the bevel asset, cut 1:1 from both ends and placed
+3 px beyond the window on all sides: it provides the bright rim ring and the
+dark interior margin around the fill. Completed is full in lane colour;
+current is diagonal in lane colour on the dark margin; pending is full in the
+theme's pending colour (see the theme file). The hatch mask carries the
+diagonal pattern over its full 148 px width; the current window shows a crop
+of it from X 0 (always in range, and the stripe phase stays uniform across all
+windows). The glass overlay always lies on top. After all windows are drawn,
+each window receives one white low-alpha reflection box in its upper area
+(alpha about 12 %, inset 4 px, 6 px tall, corner radius 2). It is the shared
+`lap-glare.svg` strip, the same wide-asset trick as the bevel — half the box
+width cut 1:1 from each end, rounded corners included — because primitives
+ignore the colour's alpha channel in this build while bitmap blits honour the
+PNG's. There is no additional lap number.
 
 ### Area pulse (geometry)
 
@@ -179,24 +190,31 @@ remaining lanes stay independently visible. During the closing travel, the
 previous state remains in the covered lane. The header continues to show the
 race time.
 
+**Unselected slots.** A physical column without an activated player keeps a
+permanently closed gate (gate surface plus slat joints, plus bolts on Pit Wall
+LED — no stencil text, no bottom edge, no glass). These gates never open, not
+even in the common opening phase 2900 ms after the last finish; only the gates
+of the finished lanes open then. Race and result values always stand in their
+own physical column (gate X 200·slot + 5), never in a compressed column next
+to the activated ones.
+
 ### Layers of a gate, from back to front
 
 1. **Gate surface** of the theme, `gate.svg`.
 2. **Stencil** in lane colour. Both lines are exactly centred on the visible
    contour at gate-X 95. Maximum 160 px visible width per line, compressed
-   horizontally only if needed. The colour haze is centred and soft. The
-   contour of the lettering remains visibly rough. (Shōji adds a shadow and
-   glow behind the lettering — see `shoji.md`.)
+   horizontally only if needed. The contour of the lettering remains visibly
+   rough.
 3. **Slat joints** of the theme, `gate-joints.svg`, coincident with the gate
    surface. This layer also lies over the digits.
 4. **Bottom edge** from `lane/band.svg` in lane colour and
    `lane/gate-band-glass.svg` in original grey, both at gate-X 0 and gate-Y 388,
    size 190 × 12. (Pit Wall LED adds two bolts — see `pit-wall-led.md`.)
 
-| Capture it | Local X in gate | Local Y | Screen Y | Font size | Tracking | Colour haze |
-|---|---:|---:|---:|---:|---:|---|
-| End placement 1 to 4, without dot | 95 | 234 | 314 | 214 | 0 | broad, about 3.5 px |
-| Gap except for the winner | 95 | 324 | 404 | 66 | +3 px | fine, about 1.5 px |
+| Capture it | Local X in gate | Local Y | Screen Y | Font size | Tracking |
+|---|---:|---:|---:|---:|---:|
+| End placement 1 to 4, without dot | 95 | 234 | 314 | 214 | 0 |
+| Gap except for the winner | 95 | 324 | 404 | 66 | +3 px |
 
 The screen values apply to the closed gate. On the winner gate everything under
 the 1 remains free. Also the plus and dot of the stencil belong to the font

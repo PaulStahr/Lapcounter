@@ -41,6 +41,12 @@ public:
     
     InputEvent wait_for_event();
     
+    // Drop the events queued by call() while no screen was waiting for one.
+    // Callback-driven screens (the race display) never drain the queue, so
+    // events that arrive during them (e.g. the back press that ends the race)
+    // would otherwise be misread as a second navigation step by the next screen.
+    void discard_pending_events();
+    
     void call(InputEvent const & event);
     
     void destroy();

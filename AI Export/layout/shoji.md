@@ -27,18 +27,14 @@ lane-specific graphics in `lane/` use the **wood** variants:
 | Image part | Shōji file |
 |---|---|
 | Sheen above the colour bar | `lane/wood-band-sheen.svg` |
+| Bevel around each field | `lane/wood-lap-bevel.svg` |
 | Full surface per lap field | `lane/wood-lap.svg` |
 | Current lap (hatch) | `lane/wood-lap-hatch.svg` |
 | Glass over each field | `lane/wood-lap-glass.svg` |
+| Reflection inside each field | `lane/lap-glare.svg` |
 
 ## Colours and fields
 
 - **Pending lap-field colour:** `#292626` (full).
 - **Start light:** the shared lenses in `common/` apply (see `general.md` §4);
   the surrounding frame is the wooden build described above.
-
-## Gate
-
-In addition to the shared gate layers (`general.md` §6), for Shōji a dark shadow
-in `#140B00` with 1 px offset to the right and down and 1 px blur comes behind
-the entire stencil lettering, plus a centred 3-px glow in `#241304`.

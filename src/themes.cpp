@@ -29,6 +29,7 @@ SOFTWARE.
 #include <allegro5/allegro_primitives.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <limits>
 
@@ -54,8 +55,8 @@ layout_metrics_t compute_metrics(size_t member_count)
     return m;
 }
 
-// Start-signal geometry (UI_CONCEPT.md, position adjusted above the spec's
-// screen center): top-left anchors of the five 200x200 px lens images;
+// Start-signal geometry (general.md section 4, positioned above the screen
+// center): top-left anchors of the five 200x200 px lens images;
 // glass centers 100px right/down (X 116..684 at Y 200, radius 52). The frame
 // background (800x400, top edge at the top of the screen) has its socket
 // centers exactly at the lens centers.
@@ -63,12 +64,12 @@ const int LENS_ANCHOR_X[5] = {16, 158, 300, 442, 584};
 const int LENS_TOP = 100;
 const int LENS_SIZE = 200;
 
-// Elastic close motion for a gate (UI_CONCEPT.md section 6 replaces the
-// spec's bezier with a bouncing close): the gate top falls 388 px under
-// gravity over 420 ms (distance proportional to t^2), then bounces on the
-// floor with restitution e = 0.5; bounce k lasts 2*e^k*T ms and peaks at
-// e^(2k)*388 px until the peak drops below 1 px. Returns the offset of the
-// gate top relative to the closed position (0 = closed, negative = above).
+// Elastic close motion for a gate (see ai-export/layout/timing.md, "Gate
+// close motion"): the gate top falls 388 px under gravity over 420 ms
+// (distance proportional to t^2), then bounces on the floor with restitution
+// e = 0.5; bounce k lasts 2*e^k*T ms and peaks at e^(2k)*388 px until the
+// peak drops below 1 px. Returns the offset of the gate top relative to the
+// closed position (0 = closed, negative = above).
 double gate_close_offset(double t_ms)
 {
     const double H = 388.0;   // fall distance, px
@@ -102,10 +103,10 @@ double gate_close_offset(double t_ms)
     return 0.0;
 }
 
-// Open motion: all gates open together over 850 ms from 0 to -400 with a
-// smooth start and end (smoothstep approximates the spec's ease-in-out
-// bezier). At -400 the gate bottom edge sits exactly at the header line
-// (Y 80) and the clip hides it completely.
+// Open motion: all gates open together over 850 ms from 0 to -400 on a
+// smoothstep curve with soft start and release (per timing.md). At -400 the
+// gate bottom edge sits exactly at the header line (Y 80) and the clip hides
+// it completely.
 double gate_open_offset(double t_ms)
 {
     const double OPEN_MS = 850.0;
@@ -193,7 +194,7 @@ void times_table_t::draw(race_item const & race, nanotime_t now)
     layout_metrics_t m = compute_metrics(race.member_count());
     int runden = (int)race.rounds;
     // Race number font: Digi-Tech when the race_font option selects it
-    // (UI_CONCEPT.md section 3 wants Digi-Tech for all LED numbers), classic
+    // (general.md section 3 wants Digi-Tech for all LED numbers), classic
     // Courier otherwise. The name row below stays Courier: it is a label, not
     // a number. init() guarantees the Digi-Tech pointers are usable (they fall
     // back to the classic fonts when the file is missing).
@@ -314,6 +315,11 @@ void starting_lights_t::draw(race_item const & race)
 
 start_signal_t::start_signal_t(const std::string & theme)
 {
+    if (theme.empty())
+    {
+        // Classic layout: no start-signal assets, no lights.
+        return;
+    }
     frame      = al_load_bitmap(("build/themes/" + theme + "/start-frame.png").c_str());
     lens_off   = al_load_bitmap("build/themes/common/lens-off.png");
     lens_red   = al_load_bitmap("build/themes/common/lens-red.png");
@@ -335,6 +341,13 @@ start_signal_t::~start_signal_t()
 void start_signal_t::draw(race_item const & race, nanotime_t now)
 {
     (void)now;
+    if (!frame)
+    {
+        // Classic layout or failed load: nothing to draw.
+        drawn = false;
+        lights = 0;
+        return;
+    }
     // Dumb renderer: the racing loop in main.cpp owns the sequence timing and
     // the sounds, and stores the current state in race.start_signal.
     start_signal_state_t const & s = race.start_signal;
@@ -392,7 +405,7 @@ gates_t::gates_t(const std::string & theme)
     place_font = al_load_font("build/themes/fonts/Capture-It.ttf", 214, 0);
     // TODO (cosmetic, deliberately not changed yet): at size 66 plus the +3 px
     // tracking the gap line ("+00.32") measures ~190 px, i.e. exactly the gate
-    // width, so it touches the column edges; UI_CONCEPT.md section 6 wants at
+    // width, so it touches the column edges; general.md section 6 wants at
     // most 160 px (the concept compresses it horizontally). If it looks wrong,
     // the cheap fixes are a smaller gap font, less tracking, or a per-gate
     // horizontal clip.
@@ -423,13 +436,12 @@ void gates_t::draw(race_item const & race, nanotime_t now,
         // Classic layout or failed load: nothing to draw.
         return;
     }
-    layout_metrics_t m = compute_metrics(race.member_count());
-    int gate_w = al_get_bitmap_width(gate);
     // Only the slice below the header line (Y 80) is visible; the falling
     // gates emerge from behind the header like in the concept.
     al_set_clipping_rectangle(0, 80, display_width, display_height - 80);
-    // Open phase: 2900 ms after the last finish all gates open together.
-    // The offset is the same for every gate, so compute it once.
+    // Open phase: 2900 ms after the last finish the gates of the finished
+    // lanes open together; unselected slots keep their permanently closed
+    // gate and never open, not even when the race ends.
     double open_offset = 0.0;
     bool opening = false;
     if (all_finished_at != std::numeric_limits<nanotime_t>::max())
@@ -439,79 +451,99 @@ void gates_t::draw(race_item const & race, nanotime_t now,
         {
             opening = true;
             open_offset = gate_open_offset((now - open_start) * 1000.0 / static_cast<double>(frequency));
-            if (open_offset <= -400.0)
-            {
-                // Fully hidden behind the header line.
-                al_reset_clipping_rectangle();
-                return;
-            }
         }
     }
+    // The themed layouts use the four fixed 200 px physical columns
+    // (general.md section 1): every gate stands at 200*slot + 5, never in a
+    // compressed member column. Slots without an activated member keep a
+    // permanently closed gate.
+    int total_slots = std::min(static_cast<int>(opt._max_player), 4);
+    int member_at_slot[4] = {-1, -1, -1, -1};
     for (size_t i = 0; i < race.member_count(); ++i)
     {
+        int slot = static_cast<int>(race.members[i]._slot);
+        if (slot >= 0 && slot < total_slots)
+        {
+            member_at_slot[slot] = static_cast<int>(i);
+        }
+    }
+    for (int slot = 0; slot < total_slots; ++slot)
+    {
+        int member_index = member_at_slot[slot];
         double offset;
-        if (opening)
+        if (member_index >= 0 && opening)
         {
             offset = open_offset;
         }
-        else if (close_start[i] != 0)
+        else if (member_index >= 0 && close_start[member_index] != 0)
         {
-            offset = gate_close_offset((now - close_start[i]) * 1000.0 / static_cast<double>(frequency));
+            offset = gate_close_offset((now - close_start[member_index]) * 1000.0 / static_cast<double>(frequency));
         }
-        else
+        else if (member_index >= 0)
         {
             // This lane has not finished yet: no gate.
             continue;
         }
-        race_data_item const & race_member = race.members[i];
-        ALLEGRO_COLOR col = CAR_COLORS[race_member._slot];
-        int gx = m.left_border + m.column_width * i + (m.column_width - gate_w) / 2;
+        else
+        {
+            // Unselected slot: the gate stays permanently closed.
+            offset = 0.0;
+        }
+        int gx = 200 * slot + 5;
         int gy = 80 + static_cast<int>(offset);
         // 1. Gate face of the theme.
         al_draw_bitmap(gate, gx, gy, 0);
-        // 2. Stencil text in the lane color, centred at gate-local X 95:
-        //    the final place (size 214, baseline gate-local Y 234) and the
-        //    deficit to the first (size 66, baseline Y 324, empty on the
-        //    winner's gate). Baselines are converted to text tops via the
-        //    font ascent.
-        int place = race.get_place(race_member);
-        if (place_font && place >= 1)
+        if (member_index >= 0)
         {
-            int top = gy + 234 - al_get_font_ascent(place_font);
-            al_draw_textf(place_font, col, gx + 95, top, ALLEGRO_ALIGN_CENTRE, "%d", place);
-        }
-        if (gap_font && place > 1)
-        {
-            nanotime_t gap = race.timediff_to_first(race_member);
-            char buf[32];
-            if (gap == std::numeric_limits<nanotime_t>::max())
+            race_data_item const & race_member = race.members[member_index];
+            ALLEGRO_COLOR col = CAR_COLORS[race_member._slot];
+            // 2. Stencil text in the lane color, centred at gate-local X 95:
+            //    the final place (size 214, baseline gate-local Y 234) and the
+            //    deficit to the first (size 66, baseline Y 324, empty on the
+            //    winner's gate). Baselines are converted to text tops via the
+            //    font ascent.
+            int place = race.get_place(race_member);
+            if (place_font && place >= 1)
             {
-                std::snprintf(buf, sizeof(buf), "+--.--");
+                int top = gy + 234 - al_get_font_ascent(place_font);
+                al_draw_textf(place_font, col, gx + 95, top, ALLEGRO_ALIGN_CENTRE, "%d", place);
             }
-            else
+            if (gap_font && place > 1)
             {
-                std::snprintf(buf, sizeof(buf), "+%02u.%02u",
-                              static_cast<unsigned>(gap / frequency),
-                              static_cast<unsigned>((gap * 100 / frequency) % 100));
+                nanotime_t gap = race.timediff_to_first(race_member);
+                char buf[32];
+                if (gap == std::numeric_limits<nanotime_t>::max())
+                {
+                    std::snprintf(buf, sizeof(buf), "+--.--");
+                }
+                else
+                {
+                    std::snprintf(buf, sizeof(buf), "+%02u.%02u",
+                                  static_cast<unsigned>(gap / frequency),
+                                  static_cast<unsigned>((gap * 100 / frequency) % 100));
+                }
+                int top = gy + 324 - al_get_font_ascent(gap_font);
+                draw_tracked_text(gap_font, col, buf, gx + 95, top, 3.0f);
             }
-            int top = gy + 324 - al_get_font_ascent(gap_font);
-            draw_tracked_text(gap_font, col, buf, gx + 95, top, 3.0f);
         }
         // 3. Slat joints, congruent with the gate face, above the digits.
         if (joints)
         {
             al_draw_bitmap(joints, gx, gy, 0);
         }
-        // 4. Bottom band: the lane color band (tinted white mask), the
-        //    glass overlay in its original gray, and the two bolts (Pit
-        //    Wall LED) at gate-local X 7/175, Y 390.
-        if (band)
+        // 4. Bottom band: the lane color band (tinted white mask) and the
+        //    glass overlay in its original gray, only for activated lanes; a
+        //    closed gate on an unselected slot has no lane colour.
+        if (member_index >= 0)
         {
-            al_draw_tinted_bitmap(band, col, gx, gy + 388, 0);
-        }
-        if (glass)
-        {
-            al_draw_bitmap(glass, gx, gy + 388, 0);
+            if (band)
+            {
+                al_draw_tinted_bitmap(band, CAR_COLORS[race.members[member_index]._slot], gx, gy + 388, 0);
+            }
+            if (glass)
+            {
+                al_draw_bitmap(glass, gx, gy + 388, 0);
+            }
         }
         if (bolt)
         {
@@ -520,4 +552,705 @@ void gates_t::draw(race_item const & race, nanotime_t now,
         }
     }
     al_reset_clipping_rectangle();
+}
+
+theme_background_t::theme_background_t(const std::string & theme)
+{
+    board  = al_load_bitmap(("build/themes/" + theme + "/board.png").c_str());
+    header = al_load_bitmap(("build/themes/" + theme + "/header.png").c_str());
+    // Only the Pit Wall LED theme has a result header; Shōji keeps the race
+    // header for both views.
+    if (theme == "pit-wall-led")
+    {
+        header_result = al_load_bitmap(("build/themes/" + theme + "/header-result.png").c_str());
+    }
+    if (!board || !header)
+    {
+        std::cerr << "Error loading the theme background (theme '" << theme << "')." << std::endl;
+    }
+}
+
+theme_background_t::~theme_background_t()
+{
+    if (board)         al_destroy_bitmap(board);
+    if (header)        al_destroy_bitmap(header);
+    if (header_result) al_destroy_bitmap(header_result);
+}
+
+void theme_background_t::draw(bool results)
+{
+    // Both PNGs are fully opaque, so together board + header are the whole
+    // background: the board covers the lane area below the header line, the
+    // header the strip at the top of the screen.
+    if (board)
+    {
+        int header_h = header ? al_get_bitmap_height(header) : 80;
+        al_draw_bitmap(board, 0, header_h, 0);
+    }
+    ALLEGRO_BITMAP *hdr = (results && header_result) ? header_result : header;
+    if (hdr)
+    {
+        al_draw_bitmap(hdr, 0, 0, 0);
+    }
+}
+
+header_clock_t::header_clock_t(const std::string & theme)
+    : col(theme == "shoji" ? al_map_rgb(255, 229, 172)   // #FFE5AC, shoji.md
+                           : al_map_rgb(255, 189, 64))    // #FFBD40, pit-wall amber
+{
+    font = al_load_font("build/themes/fonts/digit-tech.7.otf", 59, 0);
+    if (!font)
+    {
+        std::cerr << "Error loading the Digi-Tech font for the header clock." << std::endl;
+    }
+}
+
+header_clock_t::~header_clock_t()
+{
+    if (font) al_destroy_font(font);
+}
+
+void header_clock_t::draw(race_item const & race, nanotime_t now)
+{
+    // The result view takes the header over (header-result.png), so the race
+    // clock only stands during the race itself.
+    if (race.all_finished())
+    {
+        return;
+    }
+    // race_start_time lies in the future until the official start (the racing
+    // loop seeds it with now + 7 s), so clamp the elapsed time at zero.
+    nanotime_t elapsed = now > race.race_start_time ? now - race.race_start_time : 0;
+    // Themed time format (timing.md "Time format"): one minute digit, two
+    // second digits, two hundredth digits — M:SS.HH. print_time's format 0
+    // keeps two minute digits, so the themed string is formatted here.
+    char text[16];
+    snprintf(text, sizeof(text), "%u:%02u.%02u",
+             static_cast<unsigned>(elapsed / frequency / 60),
+             static_cast<unsigned>(elapsed / frequency % 60),
+             static_cast<unsigned>(elapsed * 100 / frequency % 100));
+    // general.md section 5: centred at X 400, baseline Y 66, max width 238.
+    strings.draw(font, col, text, 400, 66, 59.0f, 238.0f);
+}
+
+namespace {
+
+// Themed lane palette (general.md section 1), indexed by a member's _slot —
+// deliberately distinct from the classic CAR_COLORS.
+const ALLEGRO_COLOR LANE_COLORS[4] =
+{
+    al_map_rgb(255, 83, 85),   // #FF5355 red
+    al_map_rgb(68, 243, 140),  // #44F38C green
+    al_map_rgb(51, 229, 255),  // #33E5FF cyan
+    al_map_rgb(255, 226, 65)   // #FFE241 yellow
+};
+
+// Pre-tints a white mask bitmap to col at load time, so the per-frame work
+// stays a plain bitmap draw.
+ALLEGRO_BITMAP * tint_bitmap(ALLEGRO_BITMAP * mask, ALLEGRO_COLOR col, int w, int h)
+{
+    ALLEGRO_BITMAP * out = al_create_bitmap(w, h);
+    ALLEGRO_BITMAP * prev = al_get_target_bitmap();
+    al_set_target_bitmap(out);
+    al_draw_tinted_bitmap(mask, col, 0, 0, 0);
+    al_set_target_bitmap(prev);
+    return out;
+}
+
+}
+
+lane_stack_t::lane_stack_t(const std::string & theme)
+    : pending(theme == "shoji" ? al_map_rgb(41, 38, 38)    // #292626, shoji.md
+                                : al_map_rgb(36, 39, 42)), // #24272A, pit-wall-led.md
+      white(al_map_rgb(244, 246, 250)),            // #F4F6FA
+      amber(al_map_rgb(255, 189, 64))              // #FFBD40
+{
+    // Steel assets for the Pit Wall LED theme, wood for Shōji.
+    std::string const mat = (theme == "shoji") ? "wood" : "steel";
+    ALLEGRO_BITMAP * band_mask  = al_load_bitmap("build/themes/lane/band.png");
+    ALLEGRO_BITMAP * lap_mask   = al_load_bitmap(("build/themes/lane/" + mat + "-lap.png").c_str());
+    ALLEGRO_BITMAP * hatch_mask = al_load_bitmap(("build/themes/lane/" + mat + "-lap-hatch.png").c_str());
+    // The white masks are tinted once, per lane colour.
+    for (int s = 0; s < 4; ++s)
+    {
+        if (band_mask)  band[s]  = tint_bitmap(band_mask,  LANE_COLORS[s], 190, 12);
+        if (lap_mask)   lap[s]   = tint_bitmap(lap_mask,   LANE_COLORS[s], 44, 19);
+        if (hatch_mask) hatch[s] = tint_bitmap(hatch_mask, LANE_COLORS[s], 148, 19);
+    }
+    if (band_mask)  al_destroy_bitmap(band_mask);
+    if (lap_mask)   al_destroy_bitmap(lap_mask);
+    if (hatch_mask) al_destroy_bitmap(hatch_mask);
+    // The sheen and window glass are semi-transparent and stay untinted;
+    // the housing is fully coloured per theme.
+    sheen   = al_load_bitmap(("build/themes/lane/" + mat + "-band-sheen.png").c_str());
+    glass   = al_load_bitmap(("build/themes/lane/" + mat + "-lap-glass.png").c_str());
+    housing = al_load_bitmap(("build/themes/" + theme + "/lap-housing.png").c_str());
+    bevel   = al_load_bitmap(("build/themes/lane/" + mat + "-lap-bevel.png").c_str());
+    glare   = al_load_bitmap("build/themes/lane/lap-glare.png");
+    place_font = al_load_font("build/themes/fonts/digit-tech.7.otf", 96, 0);
+    lap_font   = al_load_font("build/themes/fonts/digit-tech.7.otf", 60, 0);
+    gap_font   = al_load_font("build/themes/fonts/digit-tech.7.otf", 64, 0);
+    if (!place_font || !lap_font || !gap_font || !housing || !band[0] || !lap[0] || !hatch[0])
+    {
+        std::cerr << "Error loading the lane stack images or fonts (theme '" << theme << "')." << std::endl;
+    }
+}
+
+lane_stack_t::~lane_stack_t()
+{
+    for (int s = 0; s < 4; ++s)
+    {
+        if (band[s])  al_destroy_bitmap(band[s]);
+        if (lap[s])   al_destroy_bitmap(lap[s]);
+        if (hatch[s]) al_destroy_bitmap(hatch[s]);
+    }
+    if (sheen)      al_destroy_bitmap(sheen);
+    if (housing)    al_destroy_bitmap(housing);
+    if (glass)      al_destroy_bitmap(glass);
+    if (bevel)      al_destroy_bitmap(bevel);
+    if (glare)      al_destroy_bitmap(glare);
+    if (place_font) al_destroy_font(place_font);
+    if (lap_font)   al_destroy_font(lap_font);
+    if (gap_font)   al_destroy_font(gap_font);
+}
+
+void lane_stack_t::draw(race_item const & race)
+{
+    if (!place_font || !lap_font || !gap_font)
+    {
+        return;
+    }
+    for (size_t i = 0; i < race.member_count(); ++i)
+    {
+        race_data_item const & member = race.members[i];
+        size_t slot = member._slot;
+        ALLEGRO_COLOR col = LANE_COLORS[slot];
+        // The lanes are the four fixed 200 px physical columns (general.md
+        // section 1); unselected slots keep their column empty.
+        int x0 = 200 * static_cast<int>(slot);
+        int cx = x0 + 100;
+        // Lane colour band with the sheen overlay (local 5,0).
+        if (band[slot])
+        {
+            al_draw_bitmap(band[slot], x0 + 5, 80, 0);
+        }
+        if (sheen)
+        {
+            al_draw_bitmap(sheen, x0 + 5, 80, 0);
+        }
+        size_t size = member.round_times.size();
+        char text[16];
+        // Placement with dot (baseline 192, max width 148): a single dash
+        // until the first scored lap, then the current place — it is always
+        // defined, unlike the final place.
+        if (size < 2)
+        {
+            std::snprintf(text, sizeof(text), "-");
+        }
+        else
+        {
+            std::snprintf(text, sizeof(text), "%u.", static_cast<unsigned>(race.get_current_place(member)));
+        }
+        strings.draw(place_font, col, text, cx, 192, 96.0f, 148.0f);
+        // Lap housing (local 17,130) with its windows: completed laps
+        // full in the lane colour, the lap in progress hatched, the remaining
+        // windows in the theme's pending colour; the glass sits on top of all.
+        if (housing)
+        {
+            al_draw_bitmap(housing, x0 + 17, 210, 0);
+        }
+        // Completed laps: every crossing after the departure scores one lap.
+        size_t completed = (size > 0) ? std::min(size - 1, race.rounds) : 0;
+        // One window per lap (N = race.rounds), fitted into the fixed 148 px
+        // housing interior: N=3 reproduces the housing PNG's own three holes
+        // exactly (44 px windows, 8 px gaps); other counts shrink or widen the
+        // windows and centre the group inside the interior.
+        int rounds = static_cast<int>(race.rounds);
+        if (rounds > 0)
+        {
+            int gap_x = (rounds > 1) ? std::min(8, (148 - rounds) / (rounds - 1)) : 0;
+            int ww = std::max(1, std::min(44, (148 - (rounds - 1) * gap_x) / rounds));
+            int group_w = rounds * ww + (rounds - 1) * gap_x;
+            int wx0 = x0 + 26 + (148 - group_w) / 2;
+            for (int w = 0; w < rounds; ++w)
+            {
+                int wx = wx0 + w * (ww + gap_x);
+                int wy = 218;
+                // Bevel rim and the dark inner margin around the fill: the
+                // wide bevel asset (a rounded end each side, long flat band
+                // between) cut 1:1 from both ends — ww+3 px from the left
+                // (left corner plus flat band) and ww+3 px from the right
+                // (right corner plus flat band). Nothing is ever scaled, so
+                // the rim stays pixel-exact at any window width.
+                if (bevel)
+                {
+                    int cut = ww + 3;
+                    al_draw_bitmap_region(bevel, 0, 0, cut, 25, wx - 3, wy - 3, 0);
+                    al_draw_bitmap_region(bevel, al_get_bitmap_width(bevel) - cut, 0,
+                                           cut, 25, wx, wy - 3, 0);
+                }
+                if (static_cast<size_t>(w) < completed)
+                {
+                    if (lap[slot])
+                    {
+                        al_draw_bitmap_region(lap[slot], 0, 0, ww, 19, wx, wy, 0);
+                    }
+                }
+                else if (size > 0 && static_cast<size_t>(w) == completed)
+                {
+                    // The 148 px hatch mask carries the diagonal pattern; crop
+                    // this window's slice from its left edge — always in range
+                    // for any count/width, and the phase stays uniform.
+                    if (hatch[slot])
+                    {
+                        al_draw_bitmap_region(hatch[slot], 0, 0, ww, 19, wx, wy, 0);
+                    }
+                }
+                else
+                {
+                    al_draw_rectangle(wx, wy, wx + ww, wy + 19, pending, 1.0f);
+                }
+                if (glass)
+                {
+                    al_draw_bitmap_region(glass, 0, 0, ww, 19, wx, wy, 0);
+                }
+            }
+            // Per-window glare: a white ~12 % box in the top area of each
+            // window, drawn in a second pass after all windows so every
+            // window gets its reflection regardless of fill state. Same
+            // wide-asset trick as the bevel — the 120x6 strip cut 1:1 from
+            // both ends (half the box width each, rounded corners included)
+            // — because this Allegro build's primitives ignore the colour's
+            // alpha channel, while bitmap blits honour the PNG's.
+            if (glare && ww > 12)
+            {
+                int const W = ww - 4;                  // glare box width
+                int const L = W / 2;                   // left cut (incl. left corner)
+                for (int w = 0; w < rounds; ++w)
+                {
+                    int wx = wx0 + w * (ww + gap_x);
+                    int wy = 218;
+                    al_draw_bitmap_region(glare, 0, 0, L, 6, wx + 2, wy + 2, 0);
+                    al_draw_bitmap_region(glare, al_get_bitmap_width(glare) - (W - L), 0,
+                                          W - L, 6, wx + 2 + L, wy + 2, 0);
+                }
+            }
+        }
+        // Last lap (baseline 344, max width 164): a single dash until the
+        // first scored lap. White, except amber when the last lap is a
+        // personal best — only possible from the second lap on.
+        ALLEGRO_COLOR lap_col = white;
+        if (size < 2)
+        {
+            std::snprintf(text, sizeof(text), "-");
+        }
+        else
+        {
+            nanotime_t last = member.get_relative_last_time();
+            if (size >= 3 && last == member.get_best_time())
+            {
+                lap_col = amber;
+            }
+            std::snprintf(text, sizeof(text), "%u:%02u.%02u",
+                          static_cast<unsigned>(last / frequency / 60),
+                          static_cast<unsigned>(last / frequency % 60),
+                          static_cast<unsigned>(last * 100 / frequency % 100));
+        }
+        strings.draw(lap_font, lap_col, text, cx, 344, 60.0f, 164.0f);
+        // Gap to the leader (baseline 451, max width 164, lane colour): empty
+        // before the first scored lap and while in the lead.
+        if (size >= 2 && race.get_current_place(member) != 1)
+        {
+            nanotime_t gap = race.timediff_to_first(member);
+            if (gap == std::numeric_limits<nanotime_t>::max())
+            {
+                std::snprintf(text, sizeof(text), "+--.--");
+            }
+            else
+            {
+                std::snprintf(text, sizeof(text), "+%u.%02u",
+                              static_cast<unsigned>(gap / frequency),
+                              static_cast<unsigned>((gap * 100 / frequency) % 100));
+            }
+            strings.draw(gap_font, col, text, cx, 451, 64.0f, 164.0f);
+        }
+    }
+}
+
+result_view_t::result_view_t(const std::string & theme)
+    : header(theme == "shoji" ? al_map_rgb(255, 229, 172)    // #FFE5AC, shoji.md
+                               : al_map_rgb(255, 189, 64)),   // #FFBD40, pit-wall-led.md
+      white(al_map_rgb(244, 246, 250)),            // #F4F6FA
+      amber(al_map_rgb(255, 189, 64))              // #FFBD40
+{
+    std::string const mat = (theme == "shoji") ? "wood" : "steel";
+    // Lane colour band, tinted per lane.
+    ALLEGRO_BITMAP * band_mask = al_load_bitmap("build/themes/lane/band.png");
+    for (int s = 0; s < 4; ++s)
+    {
+        if (band_mask) band[s] = tint_bitmap(band_mask, LANE_COLORS[s], 190, 12);
+    }
+    if (band_mask) al_destroy_bitmap(band_mask);
+    // Sheen overlay (semi-transparent, stays untinted).
+    sheen = al_load_bitmap(("build/themes/lane/" + mat + "-band-sheen.png").c_str());
+    // Winner cup: remap the white/grey mask to gold at load time.
+    {
+        ALLEGRO_BITMAP * raw = al_load_bitmap("build/themes/lane/winner-cup.png");
+        if (raw)
+        {
+            cup = al_create_bitmap(80, 68);
+            ALLEGRO_BITMAP * prev = al_get_target_bitmap();
+            al_set_target_bitmap(cup);
+            for (int y = 0; y < 68; ++y)
+            {
+                for (int x = 0; x < 80; ++x)
+                {
+                    ALLEGRO_COLOR c = al_get_pixel(raw, x, y);
+                    unsigned char r, g, b, a;
+                    al_unmap_rgba(c, &r, &g, &b, &a);
+                    if (a == 0) continue;
+                    unsigned lum = (r + g + b) / 3;
+                    // Body (pure white) → #FFCA50, handles + AA edges → #FFBF40.
+                    ALLEGRO_COLOR out = (lum >= 248)
+                        ? al_map_rgba(255, 202, 80, a)   // #FFCA50
+                        : al_map_rgba(255, 191, 64, a);  // #FFBF40
+                    al_put_pixel(x, y, out);
+                }
+            }
+            al_set_target_bitmap(prev);
+            al_destroy_bitmap(raw);
+        }
+    }
+    // Record crown: remap the grayscale gradient to a gold gradient at load.
+    {
+        ALLEGRO_BITMAP * raw = al_load_bitmap("build/themes/lane/record-crown.png");
+        if (raw)
+        {
+            crown = al_create_bitmap(32, 25);
+            ALLEGRO_BITMAP * prev = al_get_target_bitmap();
+            al_set_target_bitmap(crown);
+            for (int y = 0; y < 25; ++y)
+            {
+                for (int x = 0; x < 32; ++x)
+                {
+                    ALLEGRO_COLOR c = al_get_pixel(raw, x, y);
+                    unsigned char sr, sg, sb, sa;
+                    al_unmap_rgba(c, &sr, &sg, &sb, &sa);
+                    if (sa == 0) continue;
+                    unsigned lum = (sr + sg + sb) / 3;
+                    // Piecewise: ≤85 #E47B1A, 85–170 → #FFBF46, 170–255 → #FFF1B1.
+                    unsigned char r, g, b;
+                    if (lum <= 85)
+                    {
+                        r = 0xE4; g = 0x7B; b = 0x1A;
+                    }
+                    else if (lum <= 170)
+                    {
+                        unsigned t = (lum - 85) * 255 / 85;
+                        r = (unsigned char)(0xE4 + (0xFF - 0xE4) * t / 255);
+                        g = (unsigned char)(0x7B + (0xBF - 0x7B) * t / 255);
+                        b = (unsigned char)(0x1A + (0x46 - 0x1A) * t / 255);
+                    }
+                    else
+                    {
+                        unsigned t = (lum - 170) * 255 / 85;
+                        r = 0xFF;
+                        g = (unsigned char)(0xBF + (0xF1 - 0xBF) * t / 255);
+                        b = (unsigned char)(0x46 + (0xB1 - 0x46) * t / 255);
+                    }
+                    al_put_pixel(x, y, al_map_rgba(r, g, b, sa));
+                }
+            }
+            al_set_target_bitmap(prev);
+            al_destroy_bitmap(raw);
+        }
+    }
+    title_font = al_load_font("build/themes/fonts/BarlowCondensed-Bold.ttf", 38, 0);
+    label_font = al_load_font("build/themes/fonts/BarlowCondensed-Medium.ttf", 26, 0);
+    place_font = al_load_font("build/themes/fonts/digit-tech.7.otf", 55, 0);
+    total_font = al_load_font("build/themes/fonts/digit-tech.7.otf", 52, 0);
+    best_font  = al_load_font("build/themes/fonts/digit-tech.7.otf", 54, 0);
+    gap_font   = al_load_font("build/themes/fonts/digit-tech.7.otf", 56, 0);
+    if (!title_font || !label_font || !place_font || !total_font || !best_font || !gap_font || !band[0])
+    {
+        std::cerr << "Error loading the result view images or fonts (theme '" << theme << "')." << std::endl;
+    }
+}
+
+result_view_t::~result_view_t()
+{
+    for (int s = 0; s < 4; ++s)
+    {
+        if (band[s]) al_destroy_bitmap(band[s]);
+    }
+    if (sheen)  al_destroy_bitmap(sheen);
+    if (cup)    al_destroy_bitmap(cup);
+    if (crown)  al_destroy_bitmap(crown);
+    if (title_font) al_destroy_font(title_font);
+    if (label_font) al_destroy_font(label_font);
+    if (place_font) al_destroy_font(place_font);
+    if (total_font) al_destroy_font(total_font);
+    if (best_font)  al_destroy_font(best_font);
+    if (gap_font)   al_destroy_font(gap_font);
+}
+
+void result_view_t::draw(race_item const & race)
+{
+    if (!place_font || !total_font || !best_font || !gap_font || !label_font || !title_font)
+    {
+        return;
+    }
+    // Winner: the member with place 1 (all members finished here).
+    size_t winner = 0;
+    for (size_t i = 0; i < race.member_count(); ++i)
+    {
+        if (race.get_place(race.members[i]) == 1) { winner = i; break; }
+    }
+    nanotime_t winner_total = race.members[winner].get_absolut_last_time() - race.race_start_time;
+    // Absolute-best lane: min get_best_time(); tie → earliest best-lap completion.
+    size_t best_lane = 0;
+    {
+        nanotime_t best_time = std::numeric_limits<nanotime_t>::max();
+        nanotime_t best_done = std::numeric_limits<nanotime_t>::max();
+        for (size_t i = 0; i < race.member_count(); ++i)
+        {
+            race_data_item const & m = race.members[i];
+            nanotime_t bt = m.get_best_time();
+            if (bt >= std::numeric_limits<nanotime_t>::max()) continue;
+            // When was this driver's best lap completed (absolute time)?
+            nanotime_t done = std::numeric_limits<nanotime_t>::max();
+            for (size_t k = 1; k < m.round_times.size(); ++k)
+            {
+                if (m.round_times[k] - m.round_times[k - 1] == bt)
+                {
+                    done = std::min(done, m.round_times[k]);
+                }
+            }
+            if (bt < best_time || (bt == best_time && done < best_done))
+            {
+                best_time = bt;
+                best_done = done;
+                best_lane = i;
+            }
+        }
+    }
+    // ERGEBNIS title in the header (BarlowCondensed-Bold 38, tracking +2).
+    draw_tracked_text(title_font, header, "ERGEBNIS",
+                      400.0f, 54.0f - al_get_font_ascent(title_font), 2.0f);
+    for (size_t i = 0; i < race.member_count(); ++i)
+    {
+        race_data_item const & member = race.members[i];
+        size_t slot = member._slot;
+        ALLEGRO_COLOR col = LANE_COLORS[slot];
+        // Physical slot column, like lane_stack_t.
+        int x0 = 200 * static_cast<int>(slot);
+        int cx = x0 + 100;
+        // Lane colour band with the sheen overlay (local 5,0).
+        if (band[slot]) al_draw_bitmap(band[slot], x0 + 5, 80, 0);
+        if (sheen)      al_draw_bitmap(sheen, x0 + 5, 80, 0);
+        char text[16];
+        unsigned place = static_cast<unsigned>(race.get_place(member));
+        // Placement with dot (Digi 55, max 80, baseline 149, lane colour).
+        std::snprintf(text, sizeof(text), "%u.", place);
+        strings.draw(place_font, col, text, cx, 149, 55.0f, 80.0f);
+        // GESAMT label (BarlowCondensed-Medium 26, white, baseline 181).
+        al_draw_textf(label_font, white, cx, 181.0f - al_get_font_ascent(label_font),
+                      ALLEGRO_ALIGN_CENTRE, "GESAMT");
+        // Total time (Digi 52, max 164, baseline 240, lane colour).
+        nanotime_t total = member.get_absolut_last_time() - race.race_start_time;
+        std::snprintf(text, sizeof(text), "%u:%02u.%02u",
+                      static_cast<unsigned>(total / frequency / 60),
+                      static_cast<unsigned>(total / frequency % 60),
+                      static_cast<unsigned>(total * 100 / frequency % 100));
+        strings.draw(total_font, col, text, cx, 240, 52.0f, 164.0f);
+        // BESTE RUNDE / BESTZEIT label (BarlowCondensed-Medium 26, baseline 291).
+        if (i == best_lane)
+        {
+            // BESTZEIT in amber, centred at local X 119 (not 100).
+            al_draw_textf(label_font, amber, x0 + 119, 291.0f - al_get_font_ascent(label_font),
+                          ALLEGRO_ALIGN_CENTRE, "BESTZEIT");
+            // Record crown (32x25, lane-local 35,188 → screen (200i+35, 268)).
+            if (crown) al_draw_bitmap(crown, x0 + 35, 268, 0);
+        }
+        else
+        {
+            al_draw_textf(label_font, white, cx, 291.0f - al_get_font_ascent(label_font),
+                          ALLEGRO_ALIGN_CENTRE, "BESTE RUNDE");
+        }
+        // Best lap time (Digi 54, max 164, baseline 351, always white).
+        nanotime_t best = member.get_best_time();
+        if (best >= std::numeric_limits<nanotime_t>::max())
+        {
+            std::snprintf(text, sizeof(text), "-");
+        }
+        else
+        {
+            std::snprintf(text, sizeof(text), "%u:%02u.%02u",
+                          static_cast<unsigned>(best / frequency / 60),
+                          static_cast<unsigned>(best / frequency % 60),
+                          static_cast<unsigned>(best * 100 / frequency % 100));
+        }
+        strings.draw(best_font, white, text, cx, 351, 54.0f, 164.0f);
+        // Winner cup (place 1) or ABSTAND label + gap (places 2+).
+        if (place == 1)
+        {
+            if (cup) al_draw_bitmap(cup, x0 + 60, 392, 0);
+        }
+        else
+        {
+            // ABSTAND label (BarlowCondensed-Medium 26, white, baseline 404).
+            al_draw_textf(label_font, white, cx, 404.0f - al_get_font_ascent(label_font),
+                          ALLEGRO_ALIGN_CENTRE, "ABSTAND");
+            // Gap to the winner (Digi 56, max 164, baseline 464, lane colour).
+            nanotime_t gap = total - winner_total;
+            std::snprintf(text, sizeof(text), "+%u.%02u",
+                          static_cast<unsigned>(gap / frequency),
+                          static_cast<unsigned>((gap * 100 / frequency) % 100));
+            strings.draw(gap_font, col, text, cx, 464, 56.0f, 164.0f);
+        }
+    }
+}
+
+void themed_layout_t::draw(race_item const & race, nanotime_t now)
+{
+    // Result view: once the last driver has finished, the per-lane number
+    // stack switches to the result view. TODO: align this with the
+    // gate-open moment (+2900 ms after the last finish).
+    bool show_results = race.all_finished();
+    background.draw(show_results);
+    clock.draw(race, now);
+    if (show_results)
+    {
+        results.draw(race);
+    }
+    else
+    {
+        lanes.draw(race);
+    }
+}
+
+namespace {
+
+// Cell width of one LED-string character in em units (general.md section 3,
+// "LED set"): digits and the placeholder dash 0.625, dot 0.20, colon 0.22,
+// plus 0.46 times the font size. The cells give the pen rhythm; the font
+// provides every glyph, punctuation centred in its cell.
+float led_cell_width(char c)
+{
+    switch (c)
+    {
+    case '.': return 0.20f;
+    case ':': return 0.22f;
+    case '+': return 0.46f;
+    default:  return 0.625f;
+    }
+}
+
+}
+
+led_strings_t::led_strings_t()
+    : scratch(nullptr)
+{
+}
+
+led_strings_t::~led_strings_t()
+{
+    if (scratch) al_destroy_bitmap(scratch);
+}
+
+void led_strings_t::ensure_scratch(int w, int h)
+{
+    if (scratch && al_get_bitmap_width(scratch) >= w && al_get_bitmap_height(scratch) >= h)
+    {
+        return;
+    }
+    if (scratch)
+    {
+        al_destroy_bitmap(scratch);
+    }
+    scratch = al_create_bitmap(w, h);
+    if (!scratch)
+    {
+        std::cerr << "Error creating the LED string scratch surface." << std::endl;
+    }
+}
+
+void led_strings_t::draw_cells(ALLEGRO_FONT *font, ALLEGRO_COLOR col, const char *text,
+                               float x0, float baseline_y, float font_size)
+{
+    // al_draw_text's y is the top of the ascent box, so the baseline sits at
+    // y + ascent; convert the shared baseline once.
+    float y_top = baseline_y - al_get_font_ascent(font);
+    float pen_x = x0;
+    for (const char *p = text; *p; ++p)
+    {
+        char c = *p;
+        float cell = led_cell_width(c) * font_size;
+        char s[2] = {c, '\0'};
+        if (c == '.' || c == ':' || c == '+')
+        {
+            // Punctuation: the font's own hard-edged glyph, centred in its
+            // cell. The font keeps '.' ':' '+' symmetric about their pen
+            // centre, so centre-aligned drawing centres the ink.
+            al_draw_textf(font, col, pen_x + cell / 2.0f, y_top,
+                          ALLEGRO_ALIGN_CENTRE, "%s", s);
+        }
+        else
+        {
+            // Digits and the placeholder dash: the font's own glyph, pen at the
+            // cell's left edge, so the font's metrics place the ink (the
+            // seven-segment '1' stays right-aligned in its cell).
+            al_draw_textf(font, col, pen_x, y_top, ALLEGRO_ALIGN_LEFT, "%s", s);
+        }
+        pen_x += cell;
+    }
+}
+
+void led_strings_t::draw(ALLEGRO_FONT *font, ALLEGRO_COLOR col, const char *text,
+                         float x_center, float y_baseline, float font_size, float max_width)
+{
+    if (!font || !text)
+    {
+        return;
+    }
+    // Natural width: the sum of the cell widths (general.md section 3).
+    float natural = 0.0f;
+    for (const char *p = text; *p; ++p)
+    {
+        natural += led_cell_width(*p) * font_size;
+    }
+    float scale_x = 1.0f;
+    if (natural > max_width && natural > 0.0f)
+    {
+        scale_x = max_width / natural;
+    }
+    float drawn_width = natural * scale_x;
+    float x0 = x_center - drawn_width / 2.0f;
+    if (scale_x >= 1.0f)
+    {
+        // Fits: centred at natural width, baseline unchanged.
+        draw_cells(font, col, text, x0, y_baseline, font_size);
+        return;
+    }
+    // Too wide: render the string at natural width into the scratch surface and
+    // blit it width-only scaled to exactly max_width. The baseline never moves:
+    // the scratch surface's baseline sits at its ascent line.
+    int sw = static_cast<int>(std::ceil(natural));
+    int ascent = al_get_font_ascent(font);
+    int descent = al_get_font_descent(font);
+    ensure_scratch(sw, ascent + descent);
+    if (!scratch)
+    {
+        // No surface: fall back to the uncompressed draw.
+        draw_cells(font, col, text, x_center - natural / 2.0f, y_baseline, font_size);
+        return;
+    }
+    ALLEGRO_BITMAP *previous = al_get_target_bitmap();
+    al_set_target_bitmap(scratch);
+    al_clear_to_color(al_map_rgba(0, 0, 0, 0));
+    draw_cells(font, col, text, 0.0f, static_cast<float>(ascent), font_size);
+    al_set_target_bitmap(previous);
+    al_draw_scaled_bitmap(scratch, 0, 0, sw, ascent + descent,
+                          x0, y_baseline - static_cast<float>(ascent),
+                          drawn_width, ascent + descent, 0);
 }

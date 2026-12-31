@@ -39,7 +39,7 @@ extern ALLEGRO_COLOR CAR_COLORS[4];
 
 // race helpers (defined in main.cpp)
 RaceStatus make_race_status(race_item const & race);
-void play_event(const std::string & event);
+void play_event(const std::string & event, float volume_scale = 1.0f);
 uint32_t mix_col(uint32_t a, uint32_t b, uint8_t fade);
 int divf(int64_t n, uint64_t d);
 nanotime_t ticks_for_ms(size_t ms);

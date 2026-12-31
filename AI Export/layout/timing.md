@@ -49,23 +49,34 @@ the beginning. At the goal entrance the gate takes over immediately.
 
 The gate layers and their geometry are defined in `general.md` §6. All layers of
 a gate move together; only the crop of the own lane below the header row remains
-visible. The position denotes the top edge relative to the closed position.
-**Duration of the closing travel 1 250 ms.** The Bézier control points of the
-entire course are (0.36 | 0.03) and (0.43 | 1).
+visible. The position denotes the top edge relative to the closed position
+(0 = closed, negative = above the closed position).
 
-| Station | Share of the shaped course | Time approx. | Offset Y | Bottom edge of the colour bar in the image |
+The gate does not slide along a curve; it drops under gravity and bounces
+elastically. The fall covers 388 px in 420 ms with the distance proportional to
+t² (free fall). It then bounces with a restitution of e = 0.5: bounce k lasts
+2·eᵏ·420 ms and peaks at 388·e²ᵏ px above the closed position. Each bounce is a
+parabolic arc that touches the floor at both ends and peaks in its middle. The
+bouncing ends as soon as a peak drops below 1 px, and the gate rests. Total
+closing time is therefore about 1 207.5 ms.
+
+| Phase | Start | Duration | Peak offset Y | Bottom edge of the colour bar in the image |
 |---|---:|---:|---:|---:|
-| Start, only colour bar visible | 0 % | 0 ms | −388 | 92 |
-| Stop | 90 % | 891 ms | 0 | 480 |
-| Rebound | 94.5 % | 977 ms | −4 | 476 |
-| Rest | 100 % | 1 250 ms | 0 | 480 |
+| Free fall | 0 ms | 420 ms | −388 → 0 | 92 → 480 |
+| Bounce 1 | 420 ms | 420 ms | −97 | 383 |
+| Bounce 2 | 840 ms | 210 ms | −24.25 | 455.75 |
+| Bounce 3 | 1 050 ms | 105 ms | −6.06 | 473.94 |
+| Bounce 4 | 1 155 ms | 52.5 ms | −1.52 | 478.48 |
+| Rest | from about 1 207.5 ms | | 0 | 480 |
 
-The bottom edge denotes the limit behind the last visible pixel row.
+The bottom edge denotes the limit behind the last visible pixel row
+(bottom edge = 480 + offset).
 
 ## Result view and gate open
 
 **2 900 ms after the last goal entrance** the result view appears behind the
-closed gates, including the new header. All four gates open together in **850 ms**
-from offset 0 to −400 with soft start and release, Bézier (0.42 | 0) and
-(0.58 | 1). At the halfway point the upper 200 px of the lane area are still
-covered. At the end the result view is free.
+closed gates, including the new header. All gates of the finished lanes open
+together in **850 ms** from offset 0 to −400 on a smoothstep curve with soft
+start and release. The gates of unselected slots stay closed
+(see `general.md` §6). At the halfway point the upper 200 px of the lane area
+are still covered. At the end the result view is free.
