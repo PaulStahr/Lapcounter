@@ -394,6 +394,16 @@ ALLEGRO_COLOR al_map_rgb(size_t color)
     return al_map_rgb(color >> 16, color >> 8, color);
 }
 
+// Derive the colour globals from the currently loaded options. Called after
+// loading options.txt and after resetting the options to their defaults.
+void update_color_globals()
+{
+    FOREGROUND_COLOR    = al_map_rgb(opt._color_foreground);
+    BACKGROUND_COLOR    = al_map_rgb(opt._color_background);
+    SELECTION_COLOR     = al_map_rgb(opt._color_selection);
+    ERROR_COLOR         = al_map_rgb(opt._color_error);
+}
+
 void print_table(race_item const & race, std::ostream & out)
 {
     nanotime_t current_time = QueryPerformanceCounter();
@@ -754,10 +764,7 @@ ALLEGRO_DISPLAY * init(InputHandler & handler){
     std::ifstream optionfile("options.txt");
     optionfile >> opt;
     optionfile.close();
-    FOREGROUND_COLOR    = al_map_rgb(opt._color_foreground);
-    BACKGROUND_COLOR    = al_map_rgb(opt._color_background);
-    SELECTION_COLOR     = al_map_rgb(opt._color_selection);
-    ERROR_COLOR         = al_map_rgb(opt._color_error);
+    update_color_globals();
     COLOR_RED           = al_map_rgb(255,0,0);
     COLOR_GRAY          = al_map_rgb(128,128,128);
     COLOR_GREEN         = al_map_rgb(0,255,0);
@@ -995,20 +1002,22 @@ int tournee(InputHandler & input){
     }    
 }
 
-// Dedicated screen for the look of the race display. It offers a "Preset" row
-// and a "Race font" row (both cycled with left/right) plus a "Save" row.
-// Individual element toggles (car sprites, place badges, ...) will be added as
-// further rows later: bump num_rows and add a draw line + a key case for each one.
+// Dedicated screen for the look of the race display. Every row is changed with
+// left/right (or tapped): Preset and Race font cycle through their choices,
+// Max players cycles through 1..8, and the element rows cycle
+// preset -> on -> off ("preset" follows the current layout preset's default).
+// "Set to preset defaults" restores the factory configuration, "Save" writes
+// options.txt. The rows use the small font: 10 rows do not fit at 50 pt.
 int ui_settings(InputHandler & input){
     size_t selected = 0;
     static const char * const preset_names[3] = {"Classic", "Arcade", "Japanese"};
     static const char * const font_names[2] = {"Classic", "Digi-Tech"};
-    const size_t num_rows = 3;  // Preset, Race font, Save
+    const size_t num_rows = 10;  // Preset, Race font, Max players, element toggles, Debug overlay, Reset, Save
     size_t row_height = display_height / (num_rows + 1);
     // Clickable area of each row (full width band around the text).
     std::vector<click_box> boxes;
     {
-        float line_height = al_get_font_line_height(font);
+        float line_height = al_get_font_line_height(font_small);
         for (size_t i = 0; i < num_rows; ++i)
             boxes.push_back(click_box(0, row_height * (i + 1) - 10, display_width, row_height * (i + 1) + line_height + 10, i));
     }
@@ -1018,11 +1027,24 @@ int ui_settings(InputHandler & input){
         // never read preset_names out of bounds.
         size_t preset = opt._layout < 3 ? opt._layout : 0;
         size_t race_font = opt._race_font < 2 ? opt._race_font : 0;
-        al_draw_textf(font, selected == 0 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height, ALLEGRO_ALIGN_CENTRE,
+        al_draw_textf(font_small, selected == 0 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height, ALLEGRO_ALIGN_CENTRE,
                       "Preset: %s", preset_names[preset]);
-        al_draw_textf(font, selected == 1 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height * 2, ALLEGRO_ALIGN_CENTRE,
+        al_draw_textf(font_small, selected == 1 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height * 2, ALLEGRO_ALIGN_CENTRE,
                       "Race font: %s", font_names[race_font]);
-        al_draw_text (font, selected == 2 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height * 3, ALLEGRO_ALIGN_CENTRE, "Save");
+        al_draw_textf(font_small, selected == 2 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height * 3, ALLEGRO_ALIGN_CENTRE,
+                      "Max players: %u", static_cast<uint32_t>(opt._max_player));
+        al_draw_textf(font_small, selected == 3 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height * 4, ALLEGRO_ALIGN_CENTRE,
+                      "Round rects: %s", opt._round_rects.name());
+        al_draw_textf(font_small, selected == 4 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height * 5, ALLEGRO_ALIGN_CENTRE,
+                      "Sensor flash: %s", opt._sensor_flash.name());
+        al_draw_textf(font_small, selected == 5 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height * 6, ALLEGRO_ALIGN_CENTRE,
+                      "Car sprites: %s", opt._car_sprites.name());
+        al_draw_textf(font_small, selected == 6 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height * 7, ALLEGRO_ALIGN_CENTRE,
+                      "Place badges: %s", opt._place_badges.name());
+        al_draw_textf(font_small, selected == 7 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height * 8, ALLEGRO_ALIGN_CENTRE,
+                      "Debug overlay: %s", opt._debug_overlay.name());
+        al_draw_text (font_small, selected == 8 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height * 9, ALLEGRO_ALIGN_CENTRE, "Set to preset defaults");
+        al_draw_text (font_small, selected == 9 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height * 10, ALLEGRO_ALIGN_CENTRE, "Save");
 
         draw_screen_keyboard();
         al_flip_display();
@@ -1043,22 +1065,51 @@ int ui_settings(InputHandler & input){
                 break;
             }
             case DRIGHT:
-                if (selected == 0) {opt._layout = (uint8_t)((opt._layout + 1) % 3);}
-                else if (selected == 1) {opt._race_font = (uint8_t)((opt._race_font + 1) % 2);}
+                switch (selected)
+                {
+                    case 0: opt._layout = (uint8_t)((opt._layout + 1) % 3); break;
+                    case 1: opt._race_font = (uint8_t)((opt._race_font + 1) % 2); break;
+                    case 2: opt._max_player = opt._max_player >= 8 ? 1 : (uint8_t)(opt._max_player + 1); break;
+                    case 3: opt._round_rects.cycle();   break;
+                    case 4: opt._sensor_flash.cycle();  break;
+                    case 5: opt._car_sprites.cycle();   break;
+                    case 6: opt._place_badges.cycle();  break;
+                    case 7: opt._debug_overlay.cycle(); break;
+                }
                 break;
             case DLEFT:
-                if (selected == 0) {opt._layout = (uint8_t)((opt._layout + 2) % 3);}
-                else if (selected == 1) {opt._race_font = (uint8_t)((opt._race_font + 1) % 2);}
+                switch (selected)
+                {
+                    case 0: opt._layout = (uint8_t)((opt._layout + 2) % 3); break;
+                    case 1: opt._race_font = (uint8_t)((opt._race_font + 1) % 2); break;
+                    case 2: opt._max_player = opt._max_player <= 1 ? 8 : (uint8_t)(opt._max_player - 1); break;
+                    case 3: opt._round_rects.cycle_rev();   break;
+                    case 4: opt._sensor_flash.cycle_rev();  break;
+                    case 5: opt._car_sprites.cycle_rev();   break;
+                    case 6: opt._place_badges.cycle_rev();  break;
+                    case 7: opt._debug_overlay.cycle_rev(); break;
+                }
                 break;
             case DBACK: return 0;
             case DENTER: activate = true; break;
             default: break;
         }
-        if (activate && selected == 2)
+        if (activate)
         {
-            std::ofstream optionfile("options.txt");
-            optionfile << opt;
-            optionfile.close();
+            switch (selected)
+            {
+                case 8:  // Set to preset defaults: factory configuration, colours recomputed.
+                    opt = options_t{};
+                    update_color_globals();
+                    break;
+                case 9:  // Save
+                {
+                    std::ofstream optionfile("options.txt");
+                    optionfile << opt;
+                    optionfile.close();
+                    break;
+                }
+            }
         }
     }
 }
@@ -1634,7 +1685,7 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
             led_stripe._dirty = true;
         }
         led_stripe.render();
-        if (opt._debug_overlay)
+        if (opt._debug_overlay.resolve(preset_defaults::debug_overlay))
         {    
             debug_overlay.draw(led_stripe);
         }

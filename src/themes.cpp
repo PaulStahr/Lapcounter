@@ -177,7 +177,7 @@ void car_field_t::draw(race_item const & race)
     for (size_t i = 0; i < race.member_count(); ++i)
     {
         race_data_item const & race_member = race.members[i];
-        if (opt._car_sprites)
+        if (opt._car_sprites.resolve(preset_defaults::car_sprites))
         {
             ALLEGRO_BITMAP *bitmap = car_bitmaps[race_member._slot];
             int current_place = race_member.round_times.size() == 0 ? race.member_count() : race.get_current_place(race_member);
@@ -209,7 +209,7 @@ void times_table_t::draw(race_item const & race, nanotime_t now)
         bool finished = race.has_finished(race_member);
         // Sensor flash: a short-lived rectangle in the activated column, triggered by
         // the last recorded lap time (so no flash on false starts or after finishing).
-        if (opt._sensor_flash)
+        if (opt._sensor_flash.resolve(preset_defaults::sensor_flash))
         {
             nanotime_t since_flash = now - race_member.get_absolut_last_time();
             nanotime_t flash_total = 3 * frequency / 10;        // 300 ms
@@ -225,7 +225,7 @@ void times_table_t::draw(race_item const & race, nanotime_t now)
             }
         }
         al_draw_text(font, FOREGROUND_COLOR, column_pos, m.table_top + m.row_height * 0, ALLEGRO_ALIGN_LEFT, race_member.belongs_to_player->first_name.c_str());
-        if (opt._round_rects)
+        if (opt._round_rects.resolve(preset_defaults::round_rects))
         {
             // Replace the round number with a row of rectangles in the player's color:
             // filled = finished rounds, striped = active round, empty = remaining rounds.
@@ -281,7 +281,7 @@ void times_table_t::draw(race_item const & race, nanotime_t now)
         draw_time(num_font, FOREGROUND_COLOR, column_pos, m.table_top + m.row_height * 3, ALLEGRO_ALIGN_CENTER, time_format, race_member.get_absolut_last_time() == std::numeric_limits<nanotime_t>::max() ? std::numeric_limits<nanotime_t>::max() : (race_member.get_absolut_last_time() - race.race_start_time));
 
         draw_ptime(num_font_small, FOREGROUND_COLOR, column_pos + 10, m.table_top + m.row_height * 4, ALLEGRO_ALIGN_CENTER, time_format, race.timediff_to_first(race_member));
-        if (opt._place_badges && finished)
+        if (opt._place_badges.resolve(preset_defaults::place_badges) && finished)
         {
             int place = race.get_place(race_member);
             if (place != -1)
