@@ -1012,7 +1012,11 @@ int ui_settings(InputHandler & input){
     size_t selected = 0;
     static const char * const preset_names[3] = {"Classic", "Arcade", "Japanese"};
     static const char * const font_names[2] = {"Classic", "Digi-Tech"};
-    const size_t num_rows = 10;  // Preset, Race font, Max players, element toggles, Debug overlay, Reset, Save
+    // Starting-lights looks: "Preset" follows the race-screen layout, the
+    // other three force one look each (the classic countdown band, the Pit
+    // Wall LED frame, the Shoji frame).
+    static const char * const start_light_names[4] = {"Preset", "Classic", "Arcade", "Japanese"};
+    const size_t num_rows = 11;  // Preset, Race font, Starting lights, Max players, element toggles, Debug overlay, Reset, Save
     size_t row_height = display_height / (num_rows + 1);
     // Clickable area of each row (full width band around the text).
     std::vector<click_box> boxes;
@@ -1027,24 +1031,27 @@ int ui_settings(InputHandler & input){
         // never read preset_names out of bounds.
         size_t preset = opt._layout < 3 ? opt._layout : 0;
         size_t race_font = opt._race_font < 2 ? opt._race_font : 0;
+        size_t start_lights = opt._start_lights < 4 ? opt._start_lights : 0;
         al_draw_textf(font_small, selected == 0 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height, ALLEGRO_ALIGN_CENTRE,
                       "Preset: %s", preset_names[preset]);
         al_draw_textf(font_small, selected == 1 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height * 2, ALLEGRO_ALIGN_CENTRE,
                       "Race font: %s", font_names[race_font]);
         al_draw_textf(font_small, selected == 2 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height * 3, ALLEGRO_ALIGN_CENTRE,
-                      "Max players: %u", static_cast<uint32_t>(opt._max_player));
+                      "Starting lights: %s", start_light_names[start_lights]);
         al_draw_textf(font_small, selected == 3 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height * 4, ALLEGRO_ALIGN_CENTRE,
-                      "Round rects: %s", opt._round_rects.name());
+                      "Max players: %u", static_cast<uint32_t>(opt._max_player));
         al_draw_textf(font_small, selected == 4 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height * 5, ALLEGRO_ALIGN_CENTRE,
-                      "Sensor flash: %s", opt._sensor_flash.name());
+                      "Round rects: %s", opt._round_rects.name());
         al_draw_textf(font_small, selected == 5 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height * 6, ALLEGRO_ALIGN_CENTRE,
-                      "Car sprites: %s", opt._car_sprites.name());
+                      "Sensor flash: %s", opt._sensor_flash.name());
         al_draw_textf(font_small, selected == 6 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height * 7, ALLEGRO_ALIGN_CENTRE,
-                      "Place badges: %s", opt._place_badges.name());
+                      "Car sprites: %s", opt._car_sprites.name());
         al_draw_textf(font_small, selected == 7 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height * 8, ALLEGRO_ALIGN_CENTRE,
+                      "Place badges: %s", opt._place_badges.name());
+        al_draw_textf(font_small, selected == 8 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height * 9, ALLEGRO_ALIGN_CENTRE,
                       "Debug overlay: %s", opt._debug_overlay.name());
-        al_draw_text (font_small, selected == 8 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height * 9, ALLEGRO_ALIGN_CENTRE, "Set to preset defaults");
-        al_draw_text (font_small, selected == 9 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height * 10, ALLEGRO_ALIGN_CENTRE, "Save");
+        al_draw_text (font_small, selected == 9 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height * 10, ALLEGRO_ALIGN_CENTRE, "Set to preset defaults");
+        al_draw_text (font_small, selected == 10 ? SELECTION_COLOR : FOREGROUND_COLOR, display_width/2, row_height * 11, ALLEGRO_ALIGN_CENTRE, "Save");
 
         draw_screen_keyboard();
         al_flip_display();
@@ -1069,12 +1076,13 @@ int ui_settings(InputHandler & input){
                 {
                     case 0: opt._layout = (uint8_t)((opt._layout + 1) % 3); break;
                     case 1: opt._race_font = (uint8_t)((opt._race_font + 1) % 2); break;
-                    case 2: opt._max_player = opt._max_player >= 8 ? 1 : (uint8_t)(opt._max_player + 1); break;
-                    case 3: opt._round_rects.cycle();   break;
-                    case 4: opt._sensor_flash.cycle();  break;
-                    case 5: opt._car_sprites.cycle();   break;
-                    case 6: opt._place_badges.cycle();  break;
-                    case 7: opt._debug_overlay.cycle(); break;
+                    case 2: opt._start_lights = (uint8_t)((opt._start_lights + 1) % 4); break;
+                    case 3: opt._max_player = opt._max_player >= 8 ? 1 : (uint8_t)(opt._max_player + 1); break;
+                    case 4: opt._round_rects.cycle();   break;
+                    case 5: opt._sensor_flash.cycle();  break;
+                    case 6: opt._car_sprites.cycle();   break;
+                    case 7: opt._place_badges.cycle();  break;
+                    case 8: opt._debug_overlay.cycle(); break;
                 }
                 break;
             case DLEFT:
@@ -1082,12 +1090,13 @@ int ui_settings(InputHandler & input){
                 {
                     case 0: opt._layout = (uint8_t)((opt._layout + 2) % 3); break;
                     case 1: opt._race_font = (uint8_t)((opt._race_font + 1) % 2); break;
-                    case 2: opt._max_player = opt._max_player <= 1 ? 8 : (uint8_t)(opt._max_player - 1); break;
-                    case 3: opt._round_rects.cycle_rev();   break;
-                    case 4: opt._sensor_flash.cycle_rev();  break;
-                    case 5: opt._car_sprites.cycle_rev();   break;
-                    case 6: opt._place_badges.cycle_rev();  break;
-                    case 7: opt._debug_overlay.cycle_rev(); break;
+                    case 2: opt._start_lights = (uint8_t)((opt._start_lights + 3) % 4); break;
+                    case 3: opt._max_player = opt._max_player <= 1 ? 8 : (uint8_t)(opt._max_player - 1); break;
+                    case 4: opt._round_rects.cycle_rev();   break;
+                    case 5: opt._sensor_flash.cycle_rev();  break;
+                    case 6: opt._car_sprites.cycle_rev();   break;
+                    case 7: opt._place_badges.cycle_rev();  break;
+                    case 8: opt._debug_overlay.cycle_rev(); break;
                 }
                 break;
             case DBACK: return 0;
@@ -1098,11 +1107,11 @@ int ui_settings(InputHandler & input){
         {
             switch (selected)
             {
-                case 8:  // Set to preset defaults: factory configuration, colours recomputed.
+                case 9:  // Set to preset defaults: factory configuration, colours recomputed.
                     opt = options_t{};
                     update_color_globals();
                     break;
-                case 9:  // Save
+                case 10:  // Save
                 {
                     std::ofstream optionfile("options.txt");
                     optionfile << opt;
@@ -1473,20 +1482,42 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
     uint16_t column_width = (display_width-left_border-right_border)/(race.members.size());
     debug_overlay_t debug_overlay;
     
-    // Every layout has a start signal; they only differ in appearance. The
-    // classic layout draws the plain countdown band inside classic_layout_t,
-    // the themed layouts (Pit Wall LED, Shoji) the themed frame with glass
-    // lenses. Both are dumb renderers of race.start_signal, updated above.
+    // Every layout has a start signal; they only differ in appearance. Which
+    // of the three looks (classic band, Pit Wall LED, Shoji) is drawn is the
+    // independent "start_lights" option, resolved below to start_light_style.
+    // The racing loop in main.cpp owns the sequence timing and stores the
+    // current state in race.start_signal; both renderers are dumb drawers of it.
     bool themed = opt._layout != 0;
     classic_layout_t classic_layout;
     themed_layout_t themed_layout(opt._layout == 2 ? "shoji" : "pit-wall-led");
     // Goal gates (general.md section 6) exist only for the themed layouts;
     // an empty theme string disables them for the classic layout.
     gates_t gates(themed ? (opt._layout == 2 ? "shoji" : "pit-wall-led") : std::string());
-    // The themed start signal is its own element, not part of the themed
-    // layout: the racing loop draws it in front of the goal gates (general.md
-    // section 1); an empty theme string disables it for the classic layout.
-    start_signal_t start_signal(themed ? (opt._layout == 2 ? "shoji" : "pit-wall-led") : std::string());
+    // Resolve the starting-lights look to a style index: 0 = classic band,
+    // 1 = Pit Wall LED, 2 = Shoji. Out-of-range option values (e.g. a stale
+    // file) fall back to the preset behaviour, like the other options.
+    size_t start_light_style = opt._start_lights < 4 ? opt._start_lights : 0;
+    if (start_light_style == 0)
+    {
+        // Preset: follow the race-screen layout (classic layout -> band,
+        // arcade -> Pit Wall LED, japanese -> Shoji).
+        start_light_style = opt._layout == 0 ? 0 : (opt._layout == 2 ? 2 : 1);
+    }
+    else
+    {
+        start_light_style -= 1;
+    }
+    // The two starting-lights renderers; exactly one is drawn each frame, in
+    // front of the goal gates (general.md section 1). An empty theme string
+    // makes the themed renderer draw nothing (frame == nullptr).
+    starting_lights_t classic_band;
+    start_signal_t themed_start(start_light_style == 0 ? std::string()
+                          : (start_light_style == 1 ? "pit-wall-led" : "shoji"));
+    auto draw_start_lights = [&](nanotime_t now)
+    {
+        if (start_light_style == 0) classic_band.draw(race);
+        else                        themed_start.draw(race, now);
+    };
     race.race_start_time = QueryPerformanceCounter() + frequency * 7;
     // Start signal ("Startampel", general.md section 4): the sequence starts
     // 6.55 s before the official start so the all-green moment lands exactly
@@ -1667,7 +1698,7 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
             gates.draw(race, current_time, gate_close_start, all_finished_at);
             // The start lights lie in front of the gates (general.md section
             // 1); they slide up out of the window at the race start.
-            start_signal.draw(race, current_time);
+            draw_start_lights(current_time);
             // Fireworks are drawn in front of the themed background, not behind
             // it, so they stay visible over the board.
             draw_firework(firework);
@@ -1677,6 +1708,10 @@ int racing_loop (uint8_t runden, std::vector<bool> const & activated_player, led
             // Classic layout keeps its original order: fireworks behind the table.
             draw_firework(firework);
             classic_layout.draw(race, current_time);
+            // The start lights used to be drawn inside classic_layout_t; they
+            // are an independent element now (start_lights option) and still
+            // lie on top of the layout.
+            draw_start_lights(current_time);
         }
         int32_t color_fade = static_cast<int32_t>((current_time - race.race_start_time - 2000000) / 20000);
         if (color_fade >= 0 && color_fade < 256)

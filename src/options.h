@@ -58,6 +58,7 @@ struct options_t
     tri_state    _place_badges;          // default: preset
     uint8_t     _layout = 2;         // race screen preset: 0 = classic, 1 = arcade (Pit Wall LED), 2 = japanese (Shoji)
     uint8_t     _race_font = 1;       // race number font: 0 = classic (Courier), 1 = Digi-Tech
+    uint8_t     _start_lights = 0;    // starting-lights look: 0 = preset (follows _layout), 1 = classic band, 2 = arcade (Pit Wall LED), 3 = japanese (Shoji)
     std::array<uint8_t, 4> _input_pin = {0, 2, 3, 4};
 };
 

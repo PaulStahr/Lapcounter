@@ -45,6 +45,7 @@ Every screen consumes the same destinations (DUP/DDOWN/DLEFT/DRIGHT/DENTER/DBACK
 - `options.txt` is `key:value`; it is only rewritten when the user saves from the in-app options menu.
 - Adding an option means: a field in `options_t` (src/options.h), a name constant plus parse and write-back lines in src/options.cpp, a key in options.txt, and a guard where it is used (mostly main.cpp).
 - `layout` (0 Classic / 1 Arcade / 2 Japanese) and `race_font` (0 classic / 1 Digi-Tech) select the race screen preset and the race-number font; they are changed in the "UI Settings" screen reached from the options menu.
+- `start_lights` (0 Preset / 1 Classic / 2 Arcade / 3 Japanese) picks the starting-lights look independently of the race screen: 0 follows `layout` (classic layout → countdown band, arcade → Pit Wall LED frame, japanese → Shoji frame), the other values force one look. The UI Settings screen exposes it as a "Starting lights" row; a stale options.txt without the key behaves as Preset.
 - Toggleable display elements (`debug_overlay`, `sensor_flash`, `round_rects`, `car_sprites`, `place_badges`) are three-state: `preset`, `true` or `false` in options.txt (the parser also accepts `yes`/`on`/`no`/`off`). `preset` follows the layout preset's default (`preset_defaults` in src/options.h), so a stale options.txt with missing or unfamiliar keys keeps working: it resolves to the preset instead of falling back to false. The UI Settings screen exposes each element as a preset/on/off row plus a "Set to preset defaults" reset.
 
 ### Testing

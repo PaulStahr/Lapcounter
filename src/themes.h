@@ -43,7 +43,9 @@ SOFTWARE.
 // Countdown lights band: colored band and five circles. A dumb renderer of
 // race.start_signal (timing and sounds are owned by the racing loop in
 // main.cpp); once race.start_signal.slide reaches 1 the band has slid up out
-// of the window and nothing is drawn.
+// of the window and nothing is drawn. Which of the three starting-lights looks
+// (this band, Pit Wall LED, Shoji) is drawn is the independent "start_lights"
+// option; the race loop resolves it and draws exactly one renderer.
 class starting_lights_t
 {
 public:
@@ -229,7 +231,9 @@ private:
     ALLEGRO_COLOR amber;                 // #FFBD40
 };
 
-// The classic layout: car field, results table, countdown lights.
+// The classic layout: car field and results table. The starting lights are no
+// longer part of it: their look is an independent option (start_lights) and the
+// race loop in main.cpp draws the resolved renderer in front of the layout.
 class classic_layout_t
 {
 public:
@@ -237,12 +241,10 @@ public:
     {
         car_field.draw(race);
         times_table.draw(race, now);
-        starting_lights.draw(race);
     }
 private:
     car_field_t car_field;
     times_table_t times_table;
-    starting_lights_t starting_lights;
 };
 
 // The themed race screen layout (Pit Wall LED, Shoji): the themed background
