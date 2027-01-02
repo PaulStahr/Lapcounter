@@ -2,6 +2,8 @@
 
 ![Splash screen](images/splash.png)
 
+![Arcade race screen](images/race-arcade.png)
+
 This is an manual how to build a lapcounter for slotcars with the raspberry pi.
 This project contains an example how to built a Photoelectric barrier and a small program for the raspberry pi which covers the main functionality. For a complete documentation have a look into https://github.com/PaulStahr/Lapcounter/blob/master/doc/documentation.pdf
 
@@ -51,5 +53,6 @@ Every screen consumes the same destinations (DUP/DDOWN/DLEFT/DRIGHT/DENTER/DBACK
 ### Testing
 
 - `make test` runs the scripts in `scripts/` (sound, screenshot, race screenshot, click test) against the built binary.
+- `make race-view-shot` regenerates `images/race-arcade.png`, the arcade race screen screenshot at the top of this file; the crossing intervals come from a fixed-seed RNG, so the lap times vary naturally while the recorded race state stays reproducible.
 - They run headless on an X display (Xvfb :99) and assume the app window is 800x480 at (0,0); click_test.sh additionally needs python3-xlib.
 - The scripts drive races through the web API — that is the easiest way to reproduce race states without any hardware.

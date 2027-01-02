@@ -116,6 +116,11 @@ screenshots: program
 race-screenshots: program
 	./scripts/race_screenshot_test.sh
 
+# Regenerates images/race-arcade.png, the race screen screenshot at the top
+# of README.md (crossing intervals from a fixed-seed RNG).
+race-view-shot: program
+	./scripts/race_view_shot.py
+
 test: program
 	./scripts/sound_test.sh
 	./scripts/screenshot_test.sh
